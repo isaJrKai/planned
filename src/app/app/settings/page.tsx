@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { requireParent } from "@/lib/auth";
 import { getRules } from "@/lib/family";
 import { PageHeader } from "@/components/app/Shell";
@@ -10,7 +11,7 @@ import { PhotoEditor } from "@/components/app/FamilyPhotos";
 
 export const metadata = { title: "Settings" };
 
-export default async function Settings() {
+async function Settings() {
   const v = await requireParent();
   const [rules, audit] = await Promise.all([getRules(v.family.id), db.select().from(auditLog).where(eq(auditLog.familyId, v.family.id)).orderBy(desc(auditLog.createdAt)).limit(15)]);
   const Section = ({ id, title, sub, children }: { id: string; title: string; sub?: string; children: React.ReactNode }) => (
@@ -46,3 +47,5 @@ export default async function Settings() {
     </div>
   );
 }
+
+export default withPageDbContext(Settings);
