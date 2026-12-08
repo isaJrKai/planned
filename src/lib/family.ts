@@ -1,5 +1,5 @@
 import { and, eq, isNull, desc, inArray } from "drizzle-orm";
-import { db } from "@/db";
+import { db, updateDbClaims } from "@/db";
 import { users, families, familyMembers, accounts, familyRules, familySettings, goals, transactions, allowanceRules, approvalRequests } from "@/db/schema";
 import { hashPassword } from "./crypto";
 import { errors } from "./api";
@@ -11,8 +11,11 @@ export async function createFamilyWithParent(input: { familyName: string; curren
     const dupe = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dupe[0]) throw errors.conflict("An account with that email already exists.");
     const [user] = await tx.insert(users).values({ email, passwordHash: hashPassword(input.password), displayName: input.parentName.trim() }).returning();
+    await updateDbClaims({ userId: user.id }, tx);
     const [family] = await tx.insert(families).values({ name: input.familyName.trim(), currency: input.currency }).returning();
+    await updateDbClaims({ familyId: family.id, signupFamilyId: family.id }, tx);
     const [member] = await tx.insert(familyMembers).values({ familyId: family.id, userId: user.id, role: "parent" }).returning();
+    await updateDbClaims({ memberId: member.id, memberRole: "parent" }, tx);
     await tx.insert(accounts).values({ familyId: family.id, memberId: null, kind: "family_pool", name: "Family pool", currency: family.currency });
     await tx.insert(familyRules).values({ familyId: family.id, minSavePercent: 20, approvalThreshold: 0, dailySpendLimit: 0 });
     await tx.insert(familySettings).values({ familyId: family.id });
