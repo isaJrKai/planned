@@ -85,6 +85,7 @@ export function PhotoEditor({
       setPreviewUrl(null);
       router.refresh();
     } catch (e) {
+      setPreviewUrl(null);
       setError(e instanceof Error ? e.message : "The photo could not be uploaded. Try again.");
     } finally {
       setBusy(false);
