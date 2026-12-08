@@ -59,7 +59,7 @@ export async function updateDbClaims(patch: DbClaims, executor?: { execute: (que
   const tx = executor ?? store?.tx;
   if (!tx) throw new Error("Database claims can only be updated inside an RLS transaction.");
   await setConfig(tx, next);
-  if (store && !executor) store.claims = next;
+  if (store) store.claims = next;
   return next;
 }
 
