@@ -68,6 +68,7 @@ export const users = pgTable(
     username: text("username"),
     passwordHash: text("password_hash").notNull(),
     displayName: text("display_name").notNull(),
+    photoPath: text("photo_path"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -124,6 +125,7 @@ export const families = pgTable("families", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   currency: text("currency").notNull().default("UGX"),
+  photoPath: text("photo_path"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
