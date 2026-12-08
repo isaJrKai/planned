@@ -284,3 +284,89 @@ CREATE POLICY api_rate_limits_service_policy ON public.api_rate_limits
 FOR ALL TO planned_app
 USING (true)
 WITH CHECK (true);
+
+
+-- Narrow public authentication lookups so the runtime role does not need broad
+-- SELECT access to users or password-reset token tables.
+CREATE OR REPLACE FUNCTION public.planned_email_exists(p_email text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.users u
+    WHERE lower(u.email) = lower(p_email)
+      AND u.deleted_at IS NULL
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION public.resolve_planned_login_user(p_identifier text)
+RETURNS TABLE (
+  user_id uuid,
+  password_hash text,
+  failed_login_count integer,
+  display_name text
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT u.id, u.password_hash, u.failed_login_count, u.display_name
+  FROM public.users u
+  WHERE (lower(u.email) = lower(p_identifier) OR lower(u.username) = lower(p_identifier))
+    AND u.deleted_at IS NULL
+  LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.resolve_planned_forgot_user(p_email text)
+RETURNS TABLE (user_id uuid, email text, display_name text)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT u.id, u.email, u.display_name
+  FROM public.users u
+  WHERE lower(u.email) = lower(p_email)
+    AND u.deleted_at IS NULL
+  LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.resolve_planned_reset_token(p_token_hash text)
+RETURNS TABLE (token_id uuid, user_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT t.id, t.user_id
+  FROM public.password_reset_tokens t
+  WHERE t.token_hash = p_token_hash
+    AND t.used_at IS NULL
+    AND t.expires_at > now()
+  LIMIT 1
+$$;
+
+REVOKE ALL ON FUNCTION public.planned_email_exists(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.resolve_planned_login_user(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.resolve_planned_forgot_user(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.resolve_planned_reset_token(text) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.planned_email_exists(text) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.resolve_planned_login_user(text) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.resolve_planned_forgot_user(text) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.resolve_planned_reset_token(text) TO planned_app;
+
+DROP POLICY IF EXISTS users_tenant_policy ON public.users;
+CREATE POLICY users_tenant_policy ON public.users
+FOR ALL TO planned_app
+USING (
+  id = public.app_user_id()
+  OR public.app_user_in_family(id, public.app_family_id())
+)
+WITH CHECK (
+  id = public.app_user_id()
+  OR public.app_auth_flow() = 'signup'
+  OR public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
+
+DROP POLICY IF EXISTS password_reset_tokens_tenant_policy ON public.password_reset_tokens;
+CREATE POLICY password_reset_tokens_tenant_policy ON public.password_reset_tokens
+FOR ALL TO planned_app
+USING (user_id = public.app_user_id())
+WITH CHECK (user_id = public.app_user_id());
