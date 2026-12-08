@@ -2,7 +2,8 @@
  * Integration tests — multi-tenant isolation + auth flow
  * Uses Neon HTTP driver (same as production).
  *
- * Run: DATABASE_URL="postgresql://..." npx vitest run src/lib/isolation.test.ts
+ * Run only against a disposable database named with "test" in its name:
+ * TEST_DATABASE_URL="postgresql://..." TEST_DATABASE_ALLOW_DESTRUCTIVE=yes npx vitest run src/lib/isolation.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
