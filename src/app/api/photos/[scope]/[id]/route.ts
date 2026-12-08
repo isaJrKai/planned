@@ -34,8 +34,8 @@ function hasExpectedSignature(bytes: Uint8Array, mime: string) {
   return false;
 }
 
-function safePath(path: string | null, familyId: string) {
-  return !!path && path.startsWith(`families/${familyId}/`);
+function safePath(path: string | null, familyId: string): path is string {
+  return typeof path === "string" && path.startsWith(`families/${familyId}/`);
 }
 
 async function loadPhotoPath(scope: Scope, id: string, viewer: Awaited<ReturnType<typeof requireViewer>>) {
