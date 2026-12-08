@@ -149,11 +149,7 @@ export function PhotoEditor({
           disabled={busy}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
-            if (file) {
-              const preview = URL.createObjectURL(file);
-              setPreviewUrl(preview);
-              void upload(file);
-            }
+            if (file) void upload(file);
           }}
         />
       </div>
