@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { ArrowRight, Users } from "lucide-react";
 import { requireParent } from "@/lib/auth";
@@ -9,7 +10,7 @@ import { Money, EmptyState } from "@/components/ui";
 
 export const metadata = { title: "Children" };
 
-export default async function Children() {
+async function Children() {
   const v = await requireParent();
   const [members, accounts, goals] = await Promise.all([listMembers(v.family.id), listAccounts(v.family.id), listGoals(v.family.id)]);
   const kids = members.filter((m) => m.member.role === "child");
@@ -50,3 +51,5 @@ export default async function Children() {
     </div>
   );
 }
+
+export default withPageDbContext(Children);
