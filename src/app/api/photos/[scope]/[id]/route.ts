@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { del, get, put } from "@vercel/blob";
 import { and, eq, isNull } from "drizzle-orm";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { families, familyMembers, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
