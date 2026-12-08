@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db, systemDb } from "@/db";
+import { db } from "@/db";
 import { sql } from "drizzle-orm";
 import { families, users, familyMembers } from "@/db/schema";
 import { handler, ok, parseBody, errors } from "@/lib/api";
