@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { and, eq, gte } from "drizzle-orm";
 import { db } from "@/db";
 import { transactions } from "@/db/schema";
@@ -10,7 +11,7 @@ import { ExplainBox } from "@/components/app/Actions";
 
 export const metadata = { title: "Reports" };
 
-export default async function Reports() {
+async function Reports() {
   const v = await requireParent();
   const c = v.family.currency;
   const now = new Date();
@@ -75,3 +76,5 @@ export default async function Reports() {
     </div>
   );
 }
+
+export default withPageDbContext(Reports);
