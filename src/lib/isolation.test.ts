@@ -20,10 +20,21 @@ import {
 } from "@/db/schema";
 import { hashPassword, verifyPassword, sha256, randomToken } from "@/lib/crypto";
 
-const TEST_DB_URL =
-  process.env.TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  "postgresql://neondb_owner:npg_3abZmqje9EBQ@ep-divine-heart-af994g0p-pooler.c-2.us-west-2.aws.neon.tech/neondb?sslmode=require";
+const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+
+if (!TEST_DB_URL) {
+  throw new Error("TEST_DATABASE_URL is required. The integration suite never falls back to DATABASE_URL or a committed credential.");
+}
+if (process.env.TEST_DATABASE_ALLOW_DESTRUCTIVE !== "yes") {
+  throw new Error("Set TEST_DATABASE_ALLOW_DESTRUCTIVE=yes only for a dedicated disposable test database.");
+}
+const testUrl = new URL(TEST_DB_URL);
+if (testUrl.hostname.includes("ep-divine-heart-af994g0p")) {
+  throw new Error("Refusing to run destructive isolation tests against the production Neon endpoint.");
+}
+if (!/^\/[^/]*test[^/]*$/i.test(testUrl.pathname)) {
+  throw new Error("TEST_DATABASE_URL must target a database whose name contains 'test'.");
+}
 
 neonConfig.webSocketConstructor = WebSocket as any;
 const pool = new Pool({ connectionString: TEST_DB_URL, max: 5 });
@@ -104,6 +115,7 @@ describe("Multi-tenant Isolation", () => {
 
   afterAll(async () => {
     await cleanupTestData();
+    await pool.end();
   });
 
   it("Family A and Family B have different family IDs", () => {
@@ -202,7 +214,5 @@ describe("Auth Flow", () => {
     const [found] = await db.select().from(sessions).where(and(eq(sessions.tokenHash, sha256(expiredToken)), isNull(sessions.revokedAt))).limit(1);
     expect(found).toBeDefined();
     expect(found.expiresAt.getTime()).toBeLessThan(now.getTime());
-    await cleanupTestData();
-  await pool.end();
   });
 });
