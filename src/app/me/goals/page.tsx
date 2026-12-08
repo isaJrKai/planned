@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { requireViewer } from "@/lib/auth";
 import { listGoals } from "@/lib/family";
 import { PageHeader } from "@/components/app/Shell";
@@ -6,7 +7,7 @@ import { GoalRow } from "@/components/app/Shared";
 import { SectionTitle } from "@/components/ui";
 
 export const metadata = { title: "My goals" };
-export default async function MyGoals() {
+async function MyGoals() {
   const v = await requireViewer();
   const goals = await listGoals(v.family.id, v.member.id);
   const c = v.family.currency;
@@ -26,3 +27,5 @@ export default async function MyGoals() {
     </div>
   );
 }
+
+export default withPageDbContext(MyGoals);
