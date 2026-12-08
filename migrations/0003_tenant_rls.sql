@@ -250,7 +250,6 @@ USING (
 WITH CHECK (
   user_id = public.app_user_id()
   OR (public.app_member_role() = 'parent' AND public.app_user_in_family(user_id, public.app_family_id()))
-  OR public.app_auth_flow() = 'login'
 );
 
 ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
@@ -258,14 +257,8 @@ ALTER TABLE public.password_reset_tokens FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS password_reset_tokens_tenant_policy ON public.password_reset_tokens;
 CREATE POLICY password_reset_tokens_tenant_policy ON public.password_reset_tokens
 FOR ALL TO planned_app
-USING (
-  user_id = public.app_user_id()
-  OR public.app_auth_flow() = 'reset'
-)
-WITH CHECK (
-  user_id = public.app_user_id()
-  OR public.app_auth_flow() = 'forgot'
-);
+USING (user_id = public.app_user_id())
+WITH CHECK (user_id = public.app_user_id());
 
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log FORCE ROW LEVEL SECURITY;
@@ -495,7 +488,9 @@ WITH CHECK (
   (family_id = public.app_family_id()
     AND public.app_member_role() = 'parent'
     AND public.app_parent_in_family(public.app_user_id(), family_id))
-  OR (public.app_auth_flow() = 'signup' AND family_id = public.app_signup_family_id())
+  OR (public.app_auth_flow() = 'signup'
+      AND family_id = public.app_signup_family_id()
+      AND user_id = public.app_user_id())
 );
 
 CREATE POLICY family_members_update_policy ON public.family_members
