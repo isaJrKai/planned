@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { and, eq, isNull, ne } from "drizzle-orm";
-import { db } from "@/db";
+import { eq } from "drizzle-orm";
+import { db, systemDb } from "@/db";
+import { sql } from "drizzle-orm";
 import { families, users, familyMembers } from "@/db/schema";
 import { handler, ok, parseBody, errors } from "@/lib/api";
 import { requireParent, destroySession, revokeAllSessions } from "@/lib/auth";
@@ -15,10 +16,11 @@ export const POST = handler(async (req) => {
   const members = await db.select().from(familyMembers).where(eq(familyMembers.familyId, v.family.id));
   const orphanUserIds: string[] = [];
   for (const member of members) {
-    const [otherFamily] = await db.select({ id: familyMembers.id }).from(familyMembers)
-      .where(and(eq(familyMembers.userId, member.userId), ne(familyMembers.familyId, v.family.id), isNull(familyMembers.deletedAt)))
-      .limit(1);
-    if (!otherFamily) orphanUserIds.push(member.userId);
+    // RLS intentionally hides other households. Use a boolean-only definer function
+    // that verifies this parent can manage the current family and the member.
+    const result = await db.execute(sql`SELECT public.app_user_has_other_active_family(${member.userId}, ${v.family.id}) AS has_other_family`);
+    const hasOtherFamily = (result as any).rows?.[0]?.has_other_family === true;
+    if (!hasOtherFamily) orphanUserIds.push(member.userId);
   }
   await audit({ familyId: v.family.id, actorUserId: v.user.id, action: "family.deleted", details: { members: members.length } }, req);
   for (const userId of orphanUserIds) await revokeAllSessions(userId);
