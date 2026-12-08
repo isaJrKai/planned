@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { users, familyMembers } from "@/db/schema";
-import { handler, ok, parseBody, rateLimit, clientIp, errors } from "@/lib/api";
+import { handler, ok, parseBody, errors, clientIp, rateLimit } from "@/lib/api";
 import { verifyPassword } from "@/lib/crypto";
 import { createSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -11,12 +11,12 @@ const schema = z.object({ identifier: z.string().trim().min(1, "Enter your email
 
 export const POST = handler(async (req) => {
   const ip = clientIp(req);
-  rateLimit(`login:${ip}`, 20, 15 * 60 * 1000);
+  await rateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
   const { identifier, password } = await parseBody(req, schema);
   const ident = identifier.toLowerCase();
-  rateLimit(`login:${ident}`, 10, 15 * 60 * 1000);
+  await rateLimit(`login:identifier:${ident}`, 10, 15 * 60 * 1000);
   const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
-  if (!user) { await audit({ action: "auth.login_failed", details: { identifier: ident, reason: "no_user" } }, req); return failLogin(); }
+  if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
   if (user.lockedUntil && user.lockedUntil > new Date()) {
     await audit({ actorUserId: user.id, action: "auth.login_locked" }, req);
     throw errors.tooMany();
