@@ -1,6 +1,10 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from "crypto";
+import { randomBytes, scryptSync, timingSafeEqual, createHash, createHmac, createCipheriv, createDecipheriv } from "crypto";
 
-const SECRET = process.env.APP_SECRET ?? process.env.DATABASE_URL ?? "planned-dev-secret";
+const configuredSecret = process.env.APP_SECRET?.trim();
+if (!configuredSecret && process.env.NODE_ENV === "production") {
+  throw new Error("APP_SECRET must be set in production; refusing an insecure encryption-key fallback.");
+}
+const SECRET = configuredSecret ?? "planned-local-development-only-secret";
 
 export function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
@@ -22,6 +26,11 @@ export function randomToken(bytes = 32) {
 
 export function sha256(input: string) {
   return createHash("sha256").update(input).digest("hex");
+}
+
+/** Deterministic keyed digest for identifiers that must not be stored in plaintext. */
+export function hmacSha256(input: string) {
+  return createHmac("sha256", SECRET).update(input).digest("hex");
 }
 
 function key() {
