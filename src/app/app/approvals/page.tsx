@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { ListChecks } from "lucide-react";
 import { desc, eq, and, ne } from "drizzle-orm";
 import { db } from "@/db";
@@ -12,7 +13,7 @@ import { relDate } from "@/lib/format";
 export const metadata = { title: "Approvals" };
 const TYPE: Record<string, string> = { money_request: "asked for", goal_withdrawal: "wants to take", purchase: "wants to spend" };
 
-export default async function Approvals() {
+async function Approvals() {
   const v = await requireParent();
   const [pending, members, recent] = await Promise.all([listPendingApprovals(v.family.id), listMembers(v.family.id), db.select().from(approvalRequests).where(and(eq(approvalRequests.familyId, v.family.id), ne(approvalRequests.status, "pending"))).orderBy(desc(approvalRequests.resolvedAt)).limit(10)]);
   const nameOf = (id: string) => members.find((m) => m.member.id === id)?.user.displayName ?? "Someone";
@@ -47,3 +48,5 @@ export default async function Approvals() {
     </div>
   );
 }
+
+export default withPageDbContext(Approvals);
