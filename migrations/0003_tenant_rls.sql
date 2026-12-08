@@ -1,0 +1,285 @@
+-- Planned tenant isolation: transaction-local claims + FORCE ROW LEVEL SECURITY.
+-- Runtime must connect as the restricted planned_app role. neondb_owner is migration-only.
+-- The app sets these GUCs only inside a single request transaction using set_config(..., true).
+
+CREATE OR REPLACE FUNCTION public.app_user_id()
+RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.user_id', true), '')::uuid $$;
+
+CREATE OR REPLACE FUNCTION public.app_family_id()
+RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.family_id', true), '')::uuid $$;
+
+CREATE OR REPLACE FUNCTION public.app_member_id()
+RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.member_id', true), '')::uuid $$;
+
+CREATE OR REPLACE FUNCTION public.app_member_role()
+RETURNS text LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.member_role', true), '') $$;
+
+CREATE OR REPLACE FUNCTION public.app_auth_flow()
+RETURNS text LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.auth_flow', true), '') $$;
+
+CREATE OR REPLACE FUNCTION public.app_signup_family_id()
+RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('app.signup_family_id', true), '')::uuid $$;
+
+-- These SECURITY DEFINER predicates avoid RLS recursion when policies need to
+-- establish whether a user/member belongs to the active family.
+CREATE OR REPLACE FUNCTION public.app_user_in_family(p_user_id uuid, p_family_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT p_user_id IS NOT NULL AND p_family_id IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM public.family_members fm
+    WHERE fm.user_id = p_user_id
+      AND fm.family_id = p_family_id
+      AND fm.deleted_at IS NULL
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION public.app_parent_in_family(p_user_id uuid, p_family_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT p_user_id IS NOT NULL AND p_family_id IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM public.family_members fm
+    WHERE fm.user_id = p_user_id
+      AND fm.family_id = p_family_id
+      AND fm.role = 'parent'::public.member_role
+      AND fm.deleted_at IS NULL
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION public.app_member_in_family(p_member_id uuid, p_family_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT p_member_id IS NOT NULL AND p_family_id IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM public.family_members fm
+    WHERE fm.id = p_member_id
+      AND fm.family_id = p_family_id
+      AND fm.deleted_at IS NULL
+  )
+$$;
+
+-- The only pre-context session lookup. It accepts a one-way token hash and
+-- returns identity IDs only; all subsequent reads run under RLS in one transaction.
+CREATE OR REPLACE FUNCTION public.resolve_planned_session(p_token_hash text)
+RETURNS TABLE (
+  session_id uuid,
+  user_id uuid,
+  family_id uuid,
+  member_id uuid,
+  member_role text
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT s.id, s.user_id, fm.family_id, fm.id, fm.role::text
+  FROM public.sessions s
+  JOIN public.users u ON u.id = s.user_id
+  JOIN public.family_members fm ON fm.user_id = u.id AND fm.deleted_at IS NULL
+  JOIN public.families f ON f.id = fm.family_id AND f.deleted_at IS NULL
+  WHERE s.token_hash = p_token_hash
+    AND s.revoked_at IS NULL
+    AND s.expires_at > now()
+    AND u.deleted_at IS NULL
+  ORDER BY fm.created_at ASC
+  LIMIT 1
+$$;
+
+REVOKE ALL ON FUNCTION public.app_user_in_family(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_parent_in_family(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_member_in_family(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.resolve_planned_session(text) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.app_user_id() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_family_id() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_member_id() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_member_role() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_auth_flow() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_signup_family_id() TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_user_in_family(uuid, uuid) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_parent_in_family(uuid, uuid) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.app_member_in_family(uuid, uuid) TO planned_app;
+GRANT EXECUTE ON FUNCTION public.resolve_planned_session(text) TO planned_app;
+
+-- Core identity and tenant tables.
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS users_tenant_policy ON public.users;
+CREATE POLICY users_tenant_policy ON public.users
+FOR ALL TO planned_app
+USING (
+  id = public.app_user_id()
+  OR public.app_user_in_family(id, public.app_family_id())
+  OR public.app_auth_flow() IN ('login', 'signup', 'forgot')
+)
+WITH CHECK (
+  id = public.app_user_id()
+  OR public.app_auth_flow() = 'signup'
+  OR public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
+
+ALTER TABLE public.families ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.families FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS families_tenant_policy ON public.families;
+CREATE POLICY families_tenant_policy ON public.families
+FOR ALL TO planned_app
+USING (id = public.app_family_id())
+WITH CHECK (id = public.app_family_id() OR public.app_auth_flow() = 'signup');
+
+ALTER TABLE public.family_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.family_members FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS family_members_tenant_policy ON public.family_members;
+CREATE POLICY family_members_tenant_policy ON public.family_members
+FOR ALL TO planned_app
+USING (
+  family_id = public.app_family_id()
+  OR (public.app_auth_flow() = 'login' AND user_id = public.app_user_id())
+)
+WITH CHECK (
+  family_id = public.app_family_id()
+  OR (public.app_auth_flow() = 'signup' AND family_id = public.app_signup_family_id())
+);
+
+-- Family-owned business and ledger data.
+ALTER TABLE public.accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.accounts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS accounts_tenant_policy ON public.accounts;
+CREATE POLICY accounts_tenant_policy ON public.accounts
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transactions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS transactions_tenant_policy ON public.transactions;
+CREATE POLICY transactions_tenant_policy ON public.transactions
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.goals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.goals FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS goals_tenant_policy ON public.goals;
+CREATE POLICY goals_tenant_policy ON public.goals
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.allowance_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.allowance_rules FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS allowance_rules_tenant_policy ON public.allowance_rules;
+CREATE POLICY allowance_rules_tenant_policy ON public.allowance_rules
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.approval_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.approval_requests FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS approval_requests_tenant_policy ON public.approval_requests;
+CREATE POLICY approval_requests_tenant_policy ON public.approval_requests
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.family_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.family_rules FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS family_rules_tenant_policy ON public.family_rules;
+CREATE POLICY family_rules_tenant_policy ON public.family_rules
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+ALTER TABLE public.family_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.family_settings FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS family_settings_tenant_policy ON public.family_settings;
+CREATE POLICY family_settings_tenant_policy ON public.family_settings
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (family_id = public.app_family_id());
+
+-- Child/member records are visible only inside the active household.
+ALTER TABLE public.journal_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.journal_entries FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS journal_entries_tenant_policy ON public.journal_entries;
+CREATE POLICY journal_entries_tenant_policy ON public.journal_entries
+FOR ALL TO planned_app
+USING (public.app_member_in_family(member_id, public.app_family_id()))
+WITH CHECK (public.app_member_in_family(member_id, public.app_family_id()));
+
+ALTER TABLE public.lesson_completions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lesson_completions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS lesson_completions_tenant_policy ON public.lesson_completions;
+CREATE POLICY lesson_completions_tenant_policy ON public.lesson_completions
+FOR ALL TO planned_app
+USING (public.app_member_in_family(member_id, public.app_family_id()))
+WITH CHECK (public.app_member_in_family(member_id, public.app_family_id()));
+
+ALTER TABLE public.member_achievements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.member_achievements FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS member_achievements_tenant_policy ON public.member_achievements;
+CREATE POLICY member_achievements_tenant_policy ON public.member_achievements
+FOR ALL TO planned_app
+USING (public.app_member_in_family(member_id, public.app_family_id()))
+WITH CHECK (public.app_member_in_family(member_id, public.app_family_id()));
+
+-- Session and recovery rows are isolated by user identity. Parent account
+-- deletion/password administration may revoke sessions for members in its family.
+ALTER TABLE public.sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sessions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS sessions_tenant_policy ON public.sessions;
+CREATE POLICY sessions_tenant_policy ON public.sessions
+FOR ALL TO planned_app
+USING (
+  user_id = public.app_user_id()
+  OR public.app_user_in_family(user_id, public.app_family_id())
+)
+WITH CHECK (
+  user_id = public.app_user_id()
+  OR public.app_auth_flow() IN ('login', 'signup')
+);
+
+ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.password_reset_tokens FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS password_reset_tokens_tenant_policy ON public.password_reset_tokens;
+CREATE POLICY password_reset_tokens_tenant_policy ON public.password_reset_tokens
+FOR ALL TO planned_app
+USING (
+  user_id = public.app_user_id()
+  OR public.app_auth_flow() = 'reset'
+)
+WITH CHECK (
+  user_id = public.app_user_id()
+  OR public.app_auth_flow() = 'forgot'
+);
+
+ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_log FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS audit_log_tenant_policy ON public.audit_log;
+CREATE POLICY audit_log_tenant_policy ON public.audit_log
+FOR ALL TO planned_app
+USING (family_id = public.app_family_id())
+WITH CHECK (
+  family_id = public.app_family_id()
+  OR (family_id IS NULL AND public.app_auth_flow() IN ('login', 'signup', 'forgot', 'reset'))
+);
+
+-- Global abuse throttling table: HMAC keys are not household records.
+ALTER TABLE public.api_rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.api_rate_limits FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS api_rate_limits_service_policy ON public.api_rate_limits;
+CREATE POLICY api_rate_limits_service_policy ON public.api_rate_limits
+FOR ALL TO planned_app
+USING (true)
+WITH CHECK (true);
