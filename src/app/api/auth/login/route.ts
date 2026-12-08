@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { users, familyMembers } from "@/db/schema";
-import { handler, ok, parseBody, rateLimit, clientIp, errors } from "@/lib/api";
+import { handler, ok, parseBody, errors, clientIp, rateLimit } from "@/lib/api";
 import { verifyPassword } from "@/lib/crypto";
 import { createSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -11,19 +11,17 @@ const schema = z.object({ identifier: z.string().trim().min(1, "Enter your email
 
 export const POST = handler(async (req) => {
   const ip = clientIp(req);
-  rateLimit(`login:${ip}`, 20, 15 * 60 * 1000);
+  await rateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
   const { identifier, password } = await parseBody(req, schema);
   const ident = identifier.toLowerCase();
-  rateLimit(`login:${ident}`, 10, 15 * 60 * 1000);
   const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
-  if (!user) { await audit({ action: "auth.login_failed", details: { identifier: ident, reason: "no_user" } }, req); return failLogin(); }
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
-    await audit({ actorUserId: user.id, action: "auth.login_locked" }, req);
-    throw errors.tooMany();
-  }
+  if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
   if (!verifyPassword(password, user.passwordHash)) {
     const count = user.failedLoginCount + 1;
-    await db.update(users).set({ failedLoginCount: count, lockedUntil: count >= 8 ? new Date(Date.now() + 15 * 60 * 1000) : null }).where(eq(users.id, user.id));
+    // Record failures for security monitoring without locking the account itself.
+    // Per-IP and global throttles prevent automated guessing without allowing
+    // an attacker to lock a victim out by targeting their email address.
+    await db.update(users).set({ failedLoginCount: count, lockedUntil: null }).where(eq(users.id, user.id));
     await audit({ actorUserId: user.id, action: "auth.login_failed", details: { count } }, req);
     return failLogin();
   }

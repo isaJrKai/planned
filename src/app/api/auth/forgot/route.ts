@@ -8,7 +8,7 @@ import { audit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 
 export const POST = handler(async (req) => {
-  rateLimit(`forgot:${clientIp(req)}`, 5, 15 * 60 * 1000);
+  await rateLimit(`forgot:ip:${clientIp(req)}`, 5, 15 * 60 * 1000);
   const { email } = await parseBody(req, z.object({ email: z.string().trim().email() }));
   const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
   let devLink: string | undefined;

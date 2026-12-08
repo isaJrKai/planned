@@ -121,6 +121,18 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
     .defaultNow(),
 });
 
+
+export const apiRateLimits = pgTable(
+  "api_rate_limits",
+  {
+    keyHash: text("key_hash").primaryKey(),
+    hitCount: integer("hit_count").notNull().default(0),
+    windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("api_rate_limits_expires_idx").on(t.expiresAt)],
+);
+
 export const families = pgTable("families", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),

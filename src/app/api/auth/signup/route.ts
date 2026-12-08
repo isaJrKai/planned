@@ -13,7 +13,7 @@ const schema = z.object({
 });
 
 export const POST = handler(async (req) => {
-  rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60 * 1000);
+  await rateLimit(`signup:ip:${clientIp(req)}`, 5, 60 * 60 * 1000);
   const body = await parseBody(req, schema);
   const { user, family } = await createFamilyWithParent(body);
   await createSession(user.id, { ip: clientIp(req), userAgent: req.headers.get("user-agent") });

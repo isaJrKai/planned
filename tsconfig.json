@@ -40,6 +40,7 @@
     "examples/**",
     "skills/**",
     "node_modules",
-    ".next"
+    ".next",
+    "drizzle.config.ts"
   ]
 }
