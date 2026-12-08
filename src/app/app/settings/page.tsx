@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { auditLog } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { relDate } from "@/lib/format";
+import { PhotoEditor } from "@/components/app/FamilyPhotos";
 
 export const metadata = { title: "Settings" };
 
@@ -21,6 +22,12 @@ export default async function Settings() {
   return (
     <div className="rise">
       <PageHeader title="Settings" sub={`${v.family.name} · ${v.family.currency}`} />
+      <Section id="photos" title="Family photos" sub="Add a family picture and your own profile photo. You can change or remove either one at any time.">
+        <div className="grid gap-6 sm:grid-cols-2 max-w-2xl">
+          <PhotoEditor scope="family" id={v.family.id} label={`${v.family.name} photo`} photoUrl={v.family.photoPath ? `/api/photos/family/${v.family.id}` : null} initials={v.family.name.slice(0, 2).toUpperCase()} />
+          <PhotoEditor scope="member" id={v.member.id} label="Your profile photo" photoUrl={v.user.photoPath ? `/api/photos/member/${v.member.id}` : null} initials={v.user.displayName.slice(0, 2).toUpperCase()} />
+        </div>
+      </Section>
       <Section id="rules" title="Family rules" sub="Enforced by the server on every request a child makes.">
         <RulesForm currency={v.family.currency} rules={rules} />
       </Section>
