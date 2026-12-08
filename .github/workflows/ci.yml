@@ -55,3 +55,32 @@ jobs:
       - run: npm audit fix --no-fund
       - run: npm audit --audit-level=high
       - run: npx next build
+
+  lockfile:
+    name: Commit Audited npm Lockfile
+    needs: [typecheck, unit-tests, build]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install --no-audit --no-fund
+      - run: npm audit fix --no-fund
+      - run: npm audit --audit-level=high
+      - name: Commit regenerated lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(deps): commit audited npm lockfile"
+            git push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
+          fi
