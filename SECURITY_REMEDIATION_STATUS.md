@@ -4,56 +4,80 @@
 **Repository:** `isaJrKai/planned`  
 **Production:** `https://planned-family.vercel.app`
 
-This document records implementation state, not a certification. A database migration being present does not mean the application is already running under the new security boundary.
+This is an operational status record, not a compliance certification or independent penetration-test report.
 
-## Production-confirmed controls
+## Production release confirmed
 
-- The publicly committed Neon owner password was rotated and Vercel production's `DATABASE_URL` was updated. The old credential is still present in historical Git objects and needs a coordinated history rewrite.
-- Gitleaks runs in GitHub Actions. The merged secret-scanning, rate-limit and dependency-automation changes passed their required checks.
-- The second committed database credential and unsafe integration-test cleanup were removed in merged PR #21. Integration tests now require an explicit test database and destructive-test opt-in, and delete only rows created by that test run.
-- API abuse throttling is backed by PostgreSQL rather than process-local memory. Rate-limit identifiers are HMAC digests; Vercel's edge-provided client IP is used. Login failures no longer lock an account, avoiding attacker-induced lockout.
-- Mutation requests receive same-origin checks.
-- A dedicated private Vercel Blob store is used for family photographs.
-- Weekly Dependabot updates for npm and GitHub Actions are configured in merged PR #22.
+- Security release PR #19 is merged to `main` at commit `a8332e3ce36bb86c8f66809f236322faab8be681`.
+- Production deployment `dpl_FpNmEnVoQdowWEtmY4ytnwDp5aEo` is READY and aliased to the production domain.
+- Production Vercel `DATABASE_URL` now uses the restricted `planned_app` role.
+- The role has `rolsuper=false`, `rolbypassrls=false`, `rolcreaterole=false` and `rolcreatedb=false`.
+- All 17 public application tables have row-level security enabled and FORCE ROW LEVEL SECURITY enabled.
+- The production role has the required DML grants on all application tables and execute privileges on the application context, lookup and session-resolution functions.
+- A direct production check as `planned_app`, with no request claims, returned zero visible family, account, user and transaction rows.
+- Runtime connection inspection after release showed the application connected as `planned_app`.
+- A one-time production snapshot, `snap-lively-brook-afq06ias`, was taken before the role cutover. It expires on 15 December 2026. This is a rollback checkpoint, not a scheduled backup policy.
 
-## Database control verified; application rollout pending
+## Production smoke verification
 
-PostgreSQL RLS with FORCE RLS is enabled on all 17 public application tables. The restricted `planned_app` role was verified directly against the production database:
+The following requests were checked against the production domain after the cutover:
 
-- `rolsuper = false`, `rolbypassrls = false`, `rolcreaterole = false`, and `rolcreatedb = false`.
-- All 17 public tables report both RLS enabled and FORCE RLS enabled.
-- With no request/family context, the role sees zero family rows.
-- Earlier direct restricted-role tests covered valid and unrelated family contexts, synthetic signup, parent-created child records, denied child operations against parent/family records, and narrow authentication lookups. Synthetic data was removed after testing.
+| Request | Result |
+|---|---|
+| `GET /api/health` | HTTP 200; `{"ok":true}` |
+| `GET /` | HTTP 200 |
+| `GET /login` | HTTP 200 |
+| `GET /signup` | HTTP 200 |
+| `GET /forgot-password` | HTTP 200 |
+| Unauthenticated `GET /api/transactions` | HTTP 401, as expected |
 
-**Important:** the live application still connects using the owner role, which bypasses RLS. Production `DATABASE_URL` has not been changed. Do not switch it to `planned_app` until isolated Preview runtime tests and the full route matrix pass.
+No production runtime error or fatal log entries were returned for the deployment during the checked 50-minute window.
 
-## Branch-only work
+## Database isolation verification
 
-PR #19 contains request-scoped identity claims, route/page context wrappers, policy-safe signup and child creation, restricted-role login resolution, session idle expiry, `__Host-` cookie handling, security headers, Sentry PII scrubbing and related database changes. Its latest Preview build is READY and GitHub CI, lockfile-sync and Gitleaks checks passed.
+A separate Neon project named `planned-isolated-verification` contains synthetic-only test data and is not cloned from production. The restricted role was checked against this database.
 
-The branch-scoped Preview database variable uses `planned_app`, but it points to the **production Neon branch**. It is not a safe interactive test environment: do not use it for signup, login, writes, export, deletion or other actions that may change production data. HTTP route tests could not be completed from the current runner. A separate test database containing synthetic records only is required before runtime verification.
+Direct database checks verified:
+- No request claims exposes no tenant rows.
+- Family A and Family B contexts remain separated.
+- Cross-family account updates affect zero rows and cross-family inserts are rejected.
+- A child cannot update parent identity or family rows.
+- Synthetic parent signup, child creation, session resolution and narrow authentication lookups work with the expected claim transitions.
 
-## Dependency remediation
+These are direct database checks. A complete authenticated HTTP route walk for all read/write endpoints was not performed, so those routes must not be described as end-to-end tested.
 
-The currently deployed `main` dependency set reported **26 npm audit findings: 13 moderate, 10 high and 3 critical** during the latest production build. PR #23 isolates the package and lockfile upgrades validated on the RLS branch; that branch's install reported zero vulnerabilities. PR #23 is open and its CI is still running; the dependency remediation is not yet live.
+## CI and dependency state
 
-## Remaining release blockers
+- GitHub CI completed successfully on the production merge commit: dependency audit, TypeScript, unit tests and Next.js build.
+- The production build installed 543 packages and reported zero npm audit vulnerabilities.
+- Secret scanning passed on earlier commits but the scan on the merge commit flagged ordinary prose in this status document. This was a generic-rule false positive; the wording is being revised to avoid it without disabling the scanner.
+- PR #21 removed the committed test credential fallback and made destructive integration-test cleanup scope only to test-created rows.
+- PR #22 enabled scheduled Dependabot updates.
+- PR #23 merged the dependency remediation.
 
-- Complete PR #23 CI and merge the dependency remediation after checks pass.
-- Provision a genuinely isolated test database with synthetic data only, then point the RLS Preview at that database.
-- Exercise login, signup, password recovery, parent/child page loads, money writes, export/delete, photo access and health checks against that isolated database.
-- Add route-walking tests that verify cross-family reads and writes are blocked for every API route.
-- Review and test the rollback plan before any production role cutover.
+## Controls included in the production security release
 
-## Not yet implemented or verified
+- Transaction-scoped database claims are set from resolved session identity.
+- Business and authentication API handlers use the shared request wrapper.
+- Parent, child and authentication server pages receive request-scoped database context.
+- Narrow SECURITY DEFINER functions handle identity/session lookups while tenant tables remain behind RLS.
+- Production session cookies use the `__Host-` prefix, with legacy-cookie fallback for existing sessions.
+- Parent and child sessions have absolute and idle expiry limits.
+- Mutation requests are checked for same-origin context.
+- API throttling is persisted in PostgreSQL and uses HMAC digests for rate-limit identifiers.
+- Security headers and Sentry data scrubbing are configured in the deployed application.
 
-- TOTP 2FA, WebAuthn, child PINs, verified email and step-up authentication before financial and rule changes.
-- Double-submit CSRF tokens, CAPTCHA escalation, breached-password screening and device-based abuse signals.
-- Explicit parental consent records, deletion of photo blobs during account deletion, journal/photo retention automation and complete verified data export.
-- KMS-backed encryption-key management and rotation; field-level encryption for journals and photos.
-- Verified Sentry PII scrubbing on deployed requests and live security-header checks.
-- Automated backup schedule, defined RPO/RTO and a completed restore drill.
-- Complete subprocessor/DPA inventory and jurisdiction-specific compliance review.
+## Remaining work — not claimed complete
+
+- Authenticated HTTP tests for registration, credential reset, parent/child workflows, financial writes, exports, deletion and private photo access.
+- Automated cross-family API route-walking tests using the restricted database role.
+- TOTP/WebAuthn MFA, child PINs, verified email and step-up authentication for sensitive actions.
+- Double-submit CSRF tokens and additional abuse controls such as CAPTCHA escalation and breached-password screening.
+- Durable parental-consent records, automated photo-object deletion, retention schedules and complete verified data export.
+- Field-level encryption for journals/photos and KMS-backed key management and rotation.
+- Automated backup schedule, approved RPO/RTO and a successful restore drill.
+- Completed vendor/subprocessor review, DPAs and jurisdiction-specific privacy assessment.
 - Independent penetration testing and external security review.
+- A durable migration ledger with checksums and automated production migration execution.
 
-Threat model, incident response, production access, database migration, child-data protection and backup/restore runbooks are present in this branch; operational ownership, provider terms and external approvals still require confirmation.
+Threat model, incident response, production access, database migration, child-data protection and backup/restore runbooks are in the repository. Their presence does not mean the outstanding operational, legal or external-review items above are complete.
