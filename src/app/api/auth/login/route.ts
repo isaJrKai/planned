@@ -14,16 +14,14 @@ export const POST = handler(async (req) => {
   await rateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
   const { identifier, password } = await parseBody(req, schema);
   const ident = identifier.toLowerCase();
-  await rateLimit(`login:identifier:${ident}`, 10, 15 * 60 * 1000);
   const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
   if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
-    await audit({ actorUserId: user.id, action: "auth.login_locked" }, req);
-    throw errors.tooMany();
-  }
   if (!verifyPassword(password, user.passwordHash)) {
     const count = user.failedLoginCount + 1;
-    await db.update(users).set({ failedLoginCount: count, lockedUntil: count >= 8 ? new Date(Date.now() + 15 * 60 * 1000) : null }).where(eq(users.id, user.id));
+    // Record failures for security monitoring without locking the account itself.
+    // Per-IP and global throttles prevent automated guessing without allowing
+    // an attacker to lock a victim out by targeting their email address.
+    await db.update(users).set({ failedLoginCount: count, lockedUntil: null }).where(eq(users.id, user.id));
     await audit({ actorUserId: user.id, action: "auth.login_failed", details: { count } }, req);
     return failLogin();
   }
