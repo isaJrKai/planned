@@ -25,7 +25,7 @@
     "@vercel/blob": "2.9.0",
     "dotenv": "^17.3.1",
     "drizzle-orm": "^0.45.2",
-    "eslint": "9.39.4",
+    "eslint": "10.16.0",
     "eslint-config-next": "16.5.1",
     "framer-motion": "^13.2.0",
     "lucide-react": "^1.41.0",
