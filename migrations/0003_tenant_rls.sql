@@ -149,7 +149,9 @@ USING (
 )
 WITH CHECK (
   family_id = public.app_family_id()
-  OR (public.app_auth_flow() = 'signup' AND family_id = public.app_signup_family_id())
+  OR (public.app_auth_flow() = 'signup'
+      AND family_id = public.app_signup_family_id()
+      AND user_id = public.app_user_id())
 );
 
 -- Family-owned business and ledger data.
@@ -248,7 +250,7 @@ USING (
 WITH CHECK (
   user_id = public.app_user_id()
   OR (public.app_member_role() = 'parent' AND public.app_user_in_family(user_id, public.app_family_id()))
-  OR public.app_auth_flow() IN ('login', 'signup')
+  OR public.app_auth_flow() = 'login'
 );
 
 ALTER TABLE public.password_reset_tokens ENABLE ROW LEVEL SECURITY;
@@ -404,10 +406,7 @@ USING (
 
 CREATE POLICY users_insert_policy ON public.users
 FOR INSERT TO planned_app
-WITH CHECK (
-  id = public.app_user_id()
-  OR public.app_auth_flow() = 'signup'
-);
+WITH CHECK (id = public.app_user_id());
 
 CREATE POLICY users_update_policy ON public.users
 FOR UPDATE TO planned_app
