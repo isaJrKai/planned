@@ -513,3 +513,27 @@ USING (
   AND public.app_member_role() = 'parent'
   AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
 );
+
+
+-- Parent-only boolean lookup for hard deletion. Other-family membership IDs are never exposed.
+CREATE OR REPLACE FUNCTION public.app_user_has_other_active_family(p_user_id uuid, p_current_family_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT
+    public.app_parent_in_family(public.app_user_id(), p_current_family_id)
+    AND public.app_user_in_family(p_user_id, p_current_family_id)
+    AND EXISTS (
+      SELECT 1
+      FROM public.family_members fm
+      JOIN public.families f ON f.id = fm.family_id
+      WHERE fm.user_id = p_user_id
+        AND fm.family_id <> p_current_family_id
+        AND fm.deleted_at IS NULL
+        AND f.deleted_at IS NULL
+    )
+$$;
+
+REVOKE ALL ON FUNCTION public.app_user_has_other_active_family(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_user_has_other_active_family(uuid, uuid) TO planned_app;
