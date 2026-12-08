@@ -76,6 +76,9 @@ export async function withDbClaims<T>(claims: DbClaims, work: () => Promise<T>):
   });
 }
 
+/** System operations (rate limits, session resolution) commit outside tenant transactions. */
+export const systemDb = baseDb;
+
 /** Queries inside a request use its transaction; background/system work uses the base pool. */
 export const db = new Proxy(baseDb as any, {
   get(target, property) {
