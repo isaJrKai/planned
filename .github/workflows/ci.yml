@@ -21,6 +21,7 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm install --no-audit --no-fund
+      - run: npm audit --audit-level=high
       - run: npx tsc --noEmit
 
   unit-tests:
@@ -50,4 +51,5 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm install --no-audit --no-fund
+      - run: npm audit --audit-level=high
       - run: npx next build
