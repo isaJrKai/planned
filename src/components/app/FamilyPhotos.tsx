@@ -71,6 +71,7 @@ export function PhotoEditor({
       setError("The photo must be 5 MB or smaller.");
       return;
     }
+    setPreviewUrl(URL.createObjectURL(file));
     setBusy(true);
     try {
       const body = new FormData();
