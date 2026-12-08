@@ -11,7 +11,9 @@ const AUTH_FLOWS: Record<string, string> = {
 };
 
 async function resolveSessionClaims(): Promise<DbClaims> {
-  const token = (await cookies()).get("planned_session")?.value;
+  const jar = await cookies();
+  const token = jar.get(process.env.NODE_ENV === "production" ? "__Host-planned_session" : "planned_session")?.value
+    ?? jar.get("planned_session")?.value;
   if (!token) return {};
 
   const result = await db.execute(sql`
