@@ -127,7 +127,7 @@ export function PhotoEditor({
       </button>
       <div className="min-w-0">
         {!compact && <p className="text-[14.5px] font-medium">{label}</p>}
-        {!compact && <p className="text-[13px] text-ink-3 mt-0.5">JPEG, PNG or WebP · up to 5 MB</p>}
+        {!compact && <p className="text-[13px] text-ink-3 mt-0.5">JPEG, PNG or WebP · up to 4 MB</p>}
         <div className="flex items-center gap-2 flex-wrap mt-1.5">
           <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="inline-flex items-center justify-center rounded-md border border-line-strong px-3 h-8 text-[13px] font-medium text-ink-2 hover:bg-warm disabled:opacity-50">
             {busy ? "Saving…" : displayedUrl ? "Change photo" : "Add photo"}
