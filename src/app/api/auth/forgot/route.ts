@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, updateDbClaims } from "@/db";
 import { users, passwordResetTokens } from "@/db/schema";
 import { handler, ok, parseBody, rateLimit, clientIp } from "@/lib/api";
 import { randomToken, sha256 } from "@/lib/crypto";
@@ -13,6 +13,7 @@ export const POST = handler(async (req) => {
   const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
   let devLink: string | undefined;
   if (user) {
+    await updateDbClaims({ userId: user.id });
     const token = randomToken(32);
     await db.insert(passwordResetTokens).values({ userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 30 * 60 * 1000) });
     await audit({ actorUserId: user.id, action: "auth.reset_requested" }, req);
