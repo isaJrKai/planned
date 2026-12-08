@@ -13,6 +13,7 @@ import { GoalRow, TxnList } from "@/components/app/Shared";
 import { GiveButton, ResetChildPassword, GoalButton, ReverseButton } from "@/components/app/Actions";
 import { relDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
+import { PhotoEditor } from "@/components/app/FamilyPhotos";
 
 export default async function ChildPage({ params }: { params: Promise<{ id: string }> }) {
   const v = await requireParent();
@@ -38,9 +39,12 @@ export default async function ChildPage({ params }: { params: Promise<{ id: stri
     <div className="rise">
       <Link href="/app/children" className="text-[14px] text-ink-3 hover:text-ink">← Children</Link>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mt-2 mb-8">
-        <div>
-          <h1 className="text-[32px] font-semibold leading-tight">{me.user.displayName}</h1>
-          <p className="text-ink-2 mt-1">@{me.user.username}{m.birthYear ? ` · ${new Date().getFullYear() - m.birthYear} years old` : ""}</p>
+        <div className="flex items-center gap-4">
+          <PhotoEditor scope="member" id={m.id} label={`${me.user.displayName} photo`} photoUrl={me.user.photoPath ? `/api/photos/member/${m.id}` : null} initials={me.user.displayName.slice(0, 2).toUpperCase()} compact />
+          <div>
+            <h1 className="text-[32px] font-semibold leading-tight">{me.user.displayName}</h1>
+            <p className="text-ink-2 mt-1">@{me.user.username}{m.birthYear ? ` · ${new Date().getFullYear() - m.birthYear} years old` : ""}</p>
+          </div>
         </div>
         <div className="flex gap-2 flex-wrap"><GiveButton currency={c} members={simple} memberId={m.id} /><GoalButton currency={c} members={simple} forMemberId={m.id} /><ResetChildPassword memberId={m.id} name={me.user.displayName} /></div>
       </div>

@@ -4,6 +4,7 @@ import { requireParent } from "@/lib/auth";
 import { listMembers, listAccounts, listGoals } from "@/lib/family";
 import { PageHeader } from "@/components/app/Shell";
 import { AddChildButton } from "@/components/app/Actions";
+import { PhotoAvatar } from "@/components/app/FamilyPhotos";
 import { Money, EmptyState } from "@/components/ui";
 
 export const metadata = { title: "Children" };
@@ -30,7 +31,7 @@ export default async function Children() {
             return (
               <li key={k.member.id}>
                 <Link href={`/app/children/${k.member.id}`} className="flex items-center gap-4 py-4 hover:bg-warm -mx-3 px-3 rounded-md">
-                  <div className="h-11 w-11 rounded-full bg-brand-soft text-brand grid place-items-center font-semibold text-[16px]">{k.user.displayName[0]}</div>
+                  <PhotoAvatar src={k.user.photoPath ? `/api/photos/member/${k.member.id}` : null} alt={`${k.user.displayName} profile`} initials={k.user.displayName.slice(0, 2).toUpperCase()} className="h-11 w-11 text-[16px]" />
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-[16px]">{k.user.displayName}{age ? <span className="text-ink-3 font-normal"> · {age}</span> : null}</p>
                     <p className="text-[13.5px] text-ink-3">@{k.user.username} · {active} active {active === 1 ? "goal" : "goals"}</p>

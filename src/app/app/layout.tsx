@@ -24,5 +24,5 @@ export default async function ParentLayout({ children }: { children: ReactNode }
     { href: "/app/reports", label: "Reports", icon: "BarChart3" },
     { href: "/app/settings", label: "Settings", icon: "Settings" },
   ];
-  return <AppShell nav={nav} user={v.user.displayName} family={v.family.name} roleLabel="Parent">{children}</AppShell>;
+  return <AppShell nav={nav} user={v.user.displayName} family={v.family.name} roleLabel="Parent" userPhotoUrl={v.user.photoPath ? `/api/photos/member/${v.member.id}` : null} familyPhotoUrl={v.family.photoPath ? `/api/photos/family/${v.family.id}` : null}>{children}</AppShell>;
 }

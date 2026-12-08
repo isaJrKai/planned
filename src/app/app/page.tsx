@@ -13,6 +13,7 @@ import { TrendChart } from "@/components/charts/TrendChart";
 import { SpendingDonut, DonutLegend } from "@/components/charts/SpendingDonut";
 import { ProgressRing, type RingTone } from "@/components/charts/ProgressRing";
 import { Sparkline } from "@/components/charts/Sparkline";
+import { PhotoAvatar } from "@/components/app/FamilyPhotos";
 import { db } from "@/db";
 import { transactions, accounts } from "@/db/schema";
 import { pct } from "@/lib/money";
@@ -285,9 +286,7 @@ export default async function Overview() {
                   {/* Header */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="h-9 w-9 rounded-full bg-brand-soft text-brand grid place-items-center text-[13px] font-semibold shrink-0">
-                        {initials || "?"}
-                      </div>
+                      <PhotoAvatar src={child.user.photoPath ? `/api/photos/member/${child.member.id}` : null} alt={`${child.user.displayName} profile`} initials={initials || "?"} className="h-9 w-9 text-[13px] shrink-0" />
                       <div className="min-w-0">
                         <p className="font-semibold text-[15px] truncate">{child.user.displayName}</p>
                         <p className="text-[12.5px] text-ink-3">{chGoals.length} active {chGoals.length === 1 ? "goal" : "goals"}</p>
