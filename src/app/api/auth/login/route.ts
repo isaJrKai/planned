@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, updateDbClaims } from "@/db";
 import { users, familyMembers } from "@/db/schema";
 import { handler, ok, parseBody, errors, clientIp, rateLimit, fail } from "@/lib/api";
@@ -14,8 +14,15 @@ export const POST = handler(async (req) => {
   await rateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
   const { identifier, password } = await parseBody(req, schema);
   const ident = identifier.toLowerCase();
-  const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
-  if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
+  const loginResult = await db.execute(sql`SELECT * FROM public.resolve_planned_login_user(${ident})`);
+  const loginRow = (loginResult as any).rows?.[0];
+  if (!loginRow) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
+  const user = {
+    id: loginRow.user_id as string,
+    passwordHash: loginRow.password_hash as string,
+    failedLoginCount: loginRow.failed_login_count as number,
+    displayName: loginRow.display_name as string,
+  };
   await updateDbClaims({ userId: user.id });
   if (!verifyPassword(password, user.passwordHash)) {
     const count = user.failedLoginCount + 1;
