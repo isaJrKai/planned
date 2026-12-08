@@ -3,6 +3,7 @@ import { ZodError, type ZodType } from "zod";
 import { isIP } from "node:net";
 import { sql, lt } from "drizzle-orm";
 import { db } from "@/db";
+import { withRequestDbContext } from "@/lib/request-context";
 import { apiRateLimits } from "@/db/schema";
 import { hmacSha256 } from "@/lib/crypto";
 
@@ -62,11 +63,11 @@ export function handler<Ctx = unknown>(
 ) {
   return async (req: NextRequest, ctx: Ctx) => {
     try {
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        assertSameOrigin(req);
-      }
-      await rateLimit(`http:${clientIp(req)}`, 1200, 5 * 60 * 1000);
-      return await fn(req, ctx);
+      if (req.method !== "GET" && req.method !== "HEAD") assertSameOrigin(req);
+      return await withRequestDbContext(new URL(req.url).pathname, async () => {
+        await rateLimit(`http:${clientIp(req)}`, 1200, 5 * 60 * 1000);
+        return fn(req, ctx);
+      });
     } catch (e) {
       return fail(e);
     }
