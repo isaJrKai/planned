@@ -34,8 +34,10 @@ function hasExpectedSignature(bytes: Uint8Array, mime: string) {
   return false;
 }
 
-function safePath(path: string | null, familyId: string): path is string {
-  return typeof path === "string" && path.startsWith(`families/${familyId}/`);
+function safePath(path: string | null, scope: Scope, familyId: string, userId: string | null): path is string {
+  if (typeof path !== "string") return false;
+  if (scope === "family") return path.startsWith(`families/${familyId}/family/`);
+  return !!userId && path.startsWith(`users/${userId}/`);
 }
 
 async function loadPhotoPath(scope: Scope, id: string, viewer: Awaited<ReturnType<typeof requireViewer>>) {
@@ -43,14 +45,14 @@ async function loadPhotoPath(scope: Scope, id: string, viewer: Awaited<ReturnTyp
     if (id !== viewer.family.id) throw errors.notFound("Photo");
     const [family] = await db.select({ photoPath: families.photoPath }).from(families)
       .where(and(eq(families.id, viewer.family.id), isNull(families.deletedAt))).limit(1);
-    return family?.photoPath ?? null;
+    return { path: family?.photoPath ?? null, userId: null };
   }
 
   const member = await requireFamilyMember(viewer, id);
   if (viewer.member.role === "child" && member.id !== viewer.member.id) throw errors.forbidden();
   const [profile] = await db.select({ photoPath: users.photoPath }).from(users)
     .where(and(eq(users.id, member.userId), isNull(users.deletedAt))).limit(1);
-  return profile?.photoPath ?? null;
+  return { path: profile?.photoPath ?? null, userId: member.userId };
 }
 
 async function updatePhotoPath(scope: Scope, id: string, familyId: string, photoPath: string | null) {
@@ -68,10 +70,10 @@ export const GET = handler<Context>(async (_request, { params }) => {
   const viewer = await requireViewer();
   const { scope: rawScope, id } = await params;
   const scope = scopeOf(rawScope);
-  const path = await loadPhotoPath(scope, id, viewer);
-  if (!safePath(path, viewer.family.id)) return new NextResponse("Not found", { status: 404 });
+  const photo = await loadPhotoPath(scope, id, viewer);
+  if (!safePath(photo.path, scope, viewer.family.id, photo.userId)) return new NextResponse("Not found", { status: 404 });
 
-  const blob = await get(path, { access: "private" });
+  const blob = await get(photo.path, { access: "private" });
   if (!blob || blob.statusCode !== 200 || !blob.stream) return new NextResponse("Not found", { status: 404 });
 
   return new Response(blob.stream, {
@@ -95,9 +97,10 @@ export const POST = handler<Context>(async (request, { params }) => {
 
   if (scope === "family") {
     if (id !== viewer.family.id) throw errors.notFound("Family");
-  } else {
-    await requireFamilyMember(viewer, id);
   }
+  const member = scope === "member" ? await requireFamilyMember(viewer, id) : null;
+  const targetUserId = member?.userId ?? null;
+  if (scope === "member" && !targetUserId) throw errors.notFound("Family member");
 
   const form = await request.formData();
   const file = form.get("file");
@@ -115,8 +118,10 @@ export const POST = handler<Context>(async (request, { params }) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!hasExpectedSignature(bytes, file.type)) throw errors.badRequest("The image file does not match its declared type.");
 
-  const oldPath = await loadPhotoPath(scope, id, viewer);
-  const pathname = `families/${viewer.family.id}/${scope === "family" ? "family" : `members/${id}`}/${randomUUID()}.${extension}`;
+  const oldPhoto = await loadPhotoPath(scope, id, viewer);
+  const pathname = scope === "family"
+    ? `families/${viewer.family.id}/family/${randomUUID()}.${extension}`
+    : `users/${targetUserId}/${randomUUID()}.${extension}`;
   const uploaded = await put(pathname, file, {
     access: "private",
     contentType: file.type,
@@ -130,7 +135,9 @@ export const POST = handler<Context>(async (request, { params }) => {
     throw error;
   }
 
-  if (oldPath && safePath(oldPath, viewer.family.id)) await del(oldPath).catch(() => undefined);
+  if (oldPhoto.path && safePath(oldPhoto.path, scope, viewer.family.id, targetUserId)) {
+    await del(oldPhoto.path).catch(() => undefined);
+  }
   await audit({
     familyId: viewer.family.id,
     actorUserId: viewer.user.id,
@@ -153,9 +160,11 @@ export const DELETE = handler<Context>(async (request, { params }) => {
     await requireFamilyMember(viewer, id);
   }
 
-  const oldPath = await loadPhotoPath(scope, id, viewer);
+  const oldPhoto = await loadPhotoPath(scope, id, viewer);
   await updatePhotoPath(scope, id, viewer.family.id, null);
-  if (oldPath && safePath(oldPath, viewer.family.id)) await del(oldPath).catch(() => undefined);
+  if (oldPhoto.path && safePath(oldPhoto.path, scope, viewer.family.id, oldPhoto.userId)) {
+    await del(oldPhoto.path).catch(() => undefined);
+  }
 
   await audit({
     familyId: viewer.family.id,
