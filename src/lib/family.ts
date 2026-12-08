@@ -1,4 +1,4 @@
-import { and, eq, isNull, desc, inArray } from "drizzle-orm";
+import { and, eq, isNull, desc, inArray, sql } from "drizzle-orm";
 import { db, updateDbClaims } from "@/db";
 import { users, families, familyMembers, accounts, familyRules, familySettings, goals, transactions, allowanceRules, approvalRequests } from "@/db/schema";
 import { hashPassword } from "./crypto";
@@ -8,8 +8,8 @@ import { audit } from "./audit";
 export async function createFamilyWithParent(input: { familyName: string; currency: string; parentName: string; email: string; password: string }) {
   return db.transaction(async (tx) => {
     const email = input.email.toLowerCase().trim();
-    const dupe = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-    if (dupe[0]) throw errors.conflict("An account with that email already exists.");
+    const emailLookup = await tx.execute(sql`SELECT public.planned_email_exists(${email}) AS exists`);
+    if ((emailLookup as any).rows?.[0]?.exists) throw errors.conflict("An account with that email already exists.");
     const [user] = await tx.insert(users).values({ email, passwordHash: hashPassword(input.password), displayName: input.parentName.trim() }).returning();
     await updateDbClaims({ userId: user.id }, tx);
     const [family] = await tx.insert(families).values({ name: input.familyName.trim(), currency: input.currency }).returning();
