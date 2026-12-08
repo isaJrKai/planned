@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -8,7 +9,7 @@ import { lessonBySlug, levelUnlocked } from "@/lib/lessons";
 import { LessonPlayer } from "@/components/me/Actions";
 import { Pill } from "@/components/ui";
 
-export default async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
+async function LessonPage({ params }: { params: Promise<{ slug: string }> }) {
   const v = await requireViewer();
   const { slug } = await params;
   const lesson = lessonBySlug(slug);
@@ -25,3 +26,5 @@ export default async function LessonPage({ params }: { params: Promise<{ slug: s
     </article>
   );
 }
+
+export default withPageDbContext(LessonPage);
