@@ -6,8 +6,12 @@ import { sessions, users, familyMembers, families, type User, type FamilyMember,
 import { randomToken, sha256 } from "./crypto";
 import { errors } from "./api";
 
-export const SESSION_COOKIE = "planned_session";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+export const LEGACY_SESSION_COOKIE = "planned_session";
+export const SESSION_COOKIE = process.env.NODE_ENV === "production" ? "__Host-planned_session" : LEGACY_SESSION_COOKIE;
+const PARENT_SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+const CHILD_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const PARENT_IDLE_TTL_MS = 1000 * 60 * 60; // 1 hour
+const CHILD_IDLE_TTL_MS = 1000 * 60 * 60 * 4; // 4 hours
 
 export type Viewer = {
   user: User;
@@ -18,7 +22,9 @@ export type Viewer = {
 
 export async function createSession(userId: string, meta: { ip?: string | null; userAgent?: string | null }) {
   const token = randomToken(32);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const role = getDbClaims().memberRole;
+  const ttl = role === "parent" ? PARENT_SESSION_TTL_MS : CHILD_SESSION_TTL_MS;
+  const expiresAt = new Date(Date.now() + ttl);
   const [row] = await db
     .insert(sessions)
     .values({ userId, tokenHash: sha256(token), expiresAt, ip: meta.ip ?? null, userAgent: meta.userAgent?.slice(0, 300) ?? null })
@@ -26,21 +32,23 @@ export async function createSession(userId: string, meta: { ip?: string | null; 
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: expiresAt,
   });
+  if (SESSION_COOKIE !== LEGACY_SESSION_COOKIE) jar.delete(LEGACY_SESSION_COOKIE);
   return row.id;
 }
 
 export async function destroySession() {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = jar.get(SESSION_COOKIE)?.value ?? jar.get(LEGACY_SESSION_COOKIE)?.value;
   if (token) {
     await db.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.tokenHash, sha256(token)));
   }
   jar.delete(SESSION_COOKIE);
+  jar.delete(LEGACY_SESSION_COOKIE);
 }
 
 export async function revokeAllSessions(userId: string, exceptSessionId?: string) {
@@ -63,13 +71,20 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     .innerJoin(users, eq(users.id, sessions.userId))
     .innerJoin(familyMembers, and(eq(familyMembers.id, claims.memberId), eq(familyMembers.userId, users.id), eq(familyMembers.familyId, claims.familyId), isNull(familyMembers.deletedAt)))
     .innerJoin(families, and(eq(families.id, familyMembers.familyId), isNull(families.deletedAt)))
-    .where(and(eq(sessions.id, claims.sessionId), eq(sessions.userId, claims.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, now), isNull(users.deletedAt)))
+    .where(and(
+      eq(sessions.id, claims.sessionId),
+      eq(sessions.userId, claims.userId),
+      isNull(sessions.revokedAt),
+      gt(sessions.expiresAt, now),
+      gt(sessions.lastSeenAt, new Date(now.getTime() - (claims.memberRole === "parent" ? PARENT_IDLE_TTL_MS : CHILD_IDLE_TTL_MS))),
+      isNull(users.deletedAt),
+    ))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
 
   if (now.getTime() - row.session.lastSeenAt.getTime() > 5 * 60 * 1000) {
-    db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.session.id)).catch(() => {});
+    await db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.session.id));
   }
   return { user: row.user, member: row.member, family: row.family, sessionId: row.session.id };
 });
