@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { eq, desc } from "drizzle-orm";
 import { db } from "@/db";
 import { journalEntries } from "@/db/schema";
@@ -16,7 +17,7 @@ const PROMPTS = [
   "What would you tell a younger kid about allowance?",
   "What's the best thing you've ever bought? Why?",
 ];
-export default async function Journal() {
+async function Journal() {
   const v = await requireViewer();
   const entries = await db.select().from(journalEntries).where(eq(journalEntries.memberId, v.member.id)).orderBy(desc(journalEntries.createdAt)).limit(30);
   const prompt = PROMPTS[Math.floor(Date.now() / 86400000) % PROMPTS.length];
@@ -30,3 +31,5 @@ export default async function Journal() {
     </div>
   );
 }
+
+export default withPageDbContext(Journal);
