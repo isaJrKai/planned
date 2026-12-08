@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { isIP } from "node:net";
 import { sql, lt } from "drizzle-orm";
-import { db } from "@/db";
+import { db, systemDb } from "@/db";
 import { withRequestDbContext } from "@/lib/request-context";
 import { apiRateLimits } from "@/db/schema";
 import { hmacSha256 } from "@/lib/crypto";
@@ -139,7 +139,7 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
   }
 
   const keyHash = hmacSha256(key);
-  const [row] = await db
+  const [row] = await systemDb
     .insert(apiRateLimits)
     .values({
       keyHash,
@@ -165,7 +165,7 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
 
   // Opportunistic cleanup keeps the table bounded without scheduling a separate job.
   if (Math.random() < 0.002) {
-    await db.delete(apiRateLimits).where(lt(apiRateLimits.expiresAt, new Date())).catch(() => undefined);
+    await systemDb.delete(apiRateLimits).where(lt(apiRateLimits.expiresAt, new Date())).catch(() => undefined);
   }
 }
 
