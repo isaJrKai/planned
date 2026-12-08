@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { db, updateDbClaims } from "@/db";
 import { users, familyMembers } from "@/db/schema";
-import { handler, ok, parseBody, errors, clientIp, rateLimit } from "@/lib/api";
+import { handler, ok, parseBody, errors, clientIp, rateLimit, fail } from "@/lib/api";
 import { verifyPassword } from "@/lib/crypto";
 import { createSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -35,8 +35,8 @@ export const POST = handler(async (req) => {
   return ok({ redirect: member.role === "parent" ? "/app" : "/me", name: user.displayName });
 });
 
-function failLogin(): never {
+function failLogin(): Response {
   const e = errors.unauthorized();
   e.message = "We couldn't sign you in with those details.";
-  throw e;
+  return fail(e);
 }
