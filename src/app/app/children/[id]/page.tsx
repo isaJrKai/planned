@@ -42,8 +42,8 @@ export default async function ChildPage({ params }: { params: Promise<{ id: stri
         <div className="flex items-center gap-4">
           <PhotoEditor scope="member" id={m.id} label={`${me.user.displayName} photo`} photoUrl={me.user.photoPath ? `/api/photos/member/${m.id}` : null} initials={me.user.displayName.slice(0, 2).toUpperCase()} compact />
           <div>
-          <h1 className="text-[32px] font-semibold leading-tight">{me.user.displayName}</h1>
-          <p className="text-ink-2 mt-1">@{me.user.username}{m.birthYear ? ` · ${new Date().getFullYear() - m.birthYear} years old` : ""}</p>
+            <h1 className="text-[32px] font-semibold leading-tight">{me.user.displayName}</h1>
+            <p className="text-ink-2 mt-1">@{me.user.username}{m.birthYear ? ` · ${new Date().getFullYear() - m.birthYear} years old` : ""}</p>
           </div>
         </div>
         <div className="flex gap-2 flex-wrap"><GiveButton currency={c} members={simple} memberId={m.id} /><GoalButton currency={c} members={simple} forMemberId={m.id} /><ResetChildPassword memberId={m.id} name={me.user.displayName} /></div>
