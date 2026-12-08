@@ -114,7 +114,7 @@ async function getMembersForFamily(familyId: string) {
 }
 
 async function getAccountsForFamily(familyId: string) {
-  return db.select().from(accountsTable).where(eq(accounts.familyId, familyId));
+  return db.select().from(accountsTable).where(eq(accountsTable.familyId, familyId));
 }
 
 async function cleanupTestData() {
