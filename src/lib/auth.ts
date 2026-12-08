@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { and, eq, isNull, gt } from "drizzle-orm";
-import { db } from "@/db";
+import { db, getDbClaims } from "@/db";
 import { sessions, users, familyMembers, families, type User, type FamilyMember, type Family } from "@/db/schema";
 import { randomToken, sha256 } from "./crypto";
 import { errors } from "./api";
@@ -51,23 +51,23 @@ export async function revokeAllSessions(userId: string, exceptSessionId?: string
   }
 }
 
-/** Resolve the current viewer from the session cookie. Cached per request. */
+/** Load only the verified identity already resolved into this request's transaction context. */
 export const getViewer = cache(async (): Promise<Viewer | null> => {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  const claims = getDbClaims();
+  if (!claims.userId || !claims.familyId || !claims.memberId || !claims.sessionId) return null;
+
   const now = new Date();
   const rows = await db
     .select({ session: sessions, user: users, member: familyMembers, family: families })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .innerJoin(familyMembers, and(eq(familyMembers.userId, users.id), isNull(familyMembers.deletedAt)))
+    .innerJoin(familyMembers, and(eq(familyMembers.id, claims.memberId), eq(familyMembers.userId, users.id), eq(familyMembers.familyId, claims.familyId), isNull(familyMembers.deletedAt)))
     .innerJoin(families, and(eq(families.id, familyMembers.familyId), isNull(families.deletedAt)))
-    .where(and(eq(sessions.tokenHash, sha256(token)), isNull(sessions.revokedAt), gt(sessions.expiresAt, now), isNull(users.deletedAt)))
+    .where(and(eq(sessions.id, claims.sessionId), eq(sessions.userId, claims.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, now), isNull(users.deletedAt)))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
-  // Touch last seen at most once every 5 minutes.
+
   if (now.getTime() - row.session.lastSeenAt.getTime() > 5 * 60 * 1000) {
     db.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.session.id)).catch(() => {});
   }
