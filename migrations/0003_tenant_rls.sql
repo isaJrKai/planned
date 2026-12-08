@@ -247,6 +247,7 @@ USING (
 )
 WITH CHECK (
   user_id = public.app_user_id()
+  OR public.app_user_in_family(user_id, public.app_family_id())
   OR public.app_auth_flow() IN ('login', 'signup')
 );
 
