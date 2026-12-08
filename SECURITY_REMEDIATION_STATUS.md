@@ -69,7 +69,7 @@ These are direct database checks. A complete authenticated HTTP route walk for a
 
 ## Remaining work — not claimed complete
 
-- Authenticated HTTP tests for registration, credential reset, parent/child workflows, financial writes, exports, deletion and private photo access.
+- Authenticated HTTP tests for registration, credential reset, parent and child workflows, financial writes, exports, deletion and private photo access.
 - Automated cross-family API route-walking tests using the restricted database role.
 - TOTP/WebAuthn MFA, child PINs, verified email and step-up authentication for sensitive actions.
 - Double-submit CSRF tokens and additional abuse controls such as CAPTCHA escalation and breached-password screening.
