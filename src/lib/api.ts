@@ -19,7 +19,7 @@ export const errors = {
   notFound: (what = "That") => new ApiError(404, "not_found", `${what} could not be found.`),
   badRequest: (m: string, details?: unknown) => new ApiError(400, "bad_request", m, details),
   conflict: (m: string) => new ApiError(409, "conflict", m),
-  tooMany: () => new ApiError(429, "rate_limited", "Too many attempts. Please wait a moment."),
+  tooMany: (retryAfterSeconds = 60) => new ApiError(429, "rate_limited", "Too many attempts. Please wait a moment.", { retryAfterSeconds }),
 };
 
 export function ok<T>(data: T, init?: ResponseInit) {
@@ -32,7 +32,14 @@ export function fail(err: unknown) {
       { ok: false, error: { code: err.code, message: err.message, details: err.details } },
       {
         status: err.status,
-        headers: err.status === 429 ? { "Retry-After": "60" } : undefined,
+        headers: err.status === 429
+          ? { "Retry-After": String(
+              typeof err.details === "object" && err.details && "retryAfterSeconds" in err.details &&
+              typeof err.details.retryAfterSeconds === "number"
+                ? err.details.retryAfterSeconds
+                : 60,
+            ) }
+          : undefined,
       },
     );
   }
@@ -147,9 +154,13 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
         expiresAt: sql`CASE WHEN ${apiRateLimits.expiresAt} <= now() THEN now() + ${windowMs} * interval '1 millisecond' ELSE ${apiRateLimits.expiresAt} END`,
       },
     })
-    .returning({ hitCount: apiRateLimits.hitCount });
+    .returning({ hitCount: apiRateLimits.hitCount, expiresAt: apiRateLimits.expiresAt });
 
-  if (!row || row.hitCount > limit) throw errors.tooMany();
+  if (!row) throw new Error("Rate limiter did not return its updated counter.");
+  if (row.hitCount > limit) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((row.expiresAt.getTime() - Date.now()) / 1000));
+    throw errors.tooMany(retryAfterSeconds);
+  }
 
   // Opportunistic cleanup keeps the table bounded without scheduling a separate job.
   if (Math.random() < 0.002) {
