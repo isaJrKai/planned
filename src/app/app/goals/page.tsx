@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { Target } from "lucide-react";
 import { requireParent } from "@/lib/auth";
 import { listGoals, listMembers } from "@/lib/family";
@@ -8,7 +9,7 @@ import { EmptyState, SectionTitle } from "@/components/ui";
 
 export const metadata = { title: "Goals" };
 
-export default async function Goals() {
+async function Goals() {
   const v = await requireParent();
   const [goals, members] = await Promise.all([listGoals(v.family.id), listMembers(v.family.id)]);
   const c = v.family.currency;
@@ -31,3 +32,5 @@ export default async function Goals() {
     </div>
   );
 }
+
+export default withPageDbContext(Goals);
