@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, updateDbClaims } from "@/db";
 import { users, familyMembers } from "@/db/schema";
 import { handler, ok, parseBody, errors, clientIp, rateLimit, fail } from "@/lib/api";
@@ -33,7 +33,7 @@ export const POST = handler(async (req) => {
     await audit({ actorUserId: user.id, action: "auth.login_failed", details: { count } }, req);
     return failLogin();
   }
-  const [member] = await db.select().from(familyMembers).where(and(eq(familyMembers.userId, user.id), isNull(familyMembers.deletedAt))).limit(1);
+  const [member] = await db.select().from(familyMembers).where(and(eq(familyMembers.userId, user.id), isNull(familyMembers.deletedAt))).orderBy(asc(familyMembers.createdAt)).limit(1);
   if (!member) return failLogin();
   await updateDbClaims({ familyId: member.familyId, memberId: member.id, memberRole: member.role });
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
