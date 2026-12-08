@@ -370,3 +370,152 @@ CREATE POLICY password_reset_tokens_tenant_policy ON public.password_reset_token
 FOR ALL TO planned_app
 USING (user_id = public.app_user_id())
 WITH CHECK (user_id = public.app_user_id());
+
+
+-- A narrow global username existence lookup avoids granting cross-tenant user reads.
+CREATE OR REPLACE FUNCTION public.planned_username_exists(p_username text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.users u
+    WHERE lower(u.username) = lower(p_username)
+      AND u.deleted_at IS NULL
+  )
+$$;
+REVOKE ALL ON FUNCTION public.planned_username_exists(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.planned_username_exists(text) TO planned_app;
+
+-- Replace broad identity policies with command-specific least-privilege policies.
+DROP POLICY IF EXISTS users_tenant_policy ON public.users;
+DROP POLICY IF EXISTS users_select_policy ON public.users;
+DROP POLICY IF EXISTS users_insert_policy ON public.users;
+DROP POLICY IF EXISTS users_update_policy ON public.users;
+DROP POLICY IF EXISTS users_delete_policy ON public.users;
+
+CREATE POLICY users_select_policy ON public.users
+FOR SELECT TO planned_app
+USING (
+  id = public.app_user_id()
+  OR public.app_user_in_family(id, public.app_family_id())
+);
+
+CREATE POLICY users_insert_policy ON public.users
+FOR INSERT TO planned_app
+WITH CHECK (
+  id = public.app_user_id()
+  OR public.app_auth_flow() = 'signup'
+);
+
+CREATE POLICY users_update_policy ON public.users
+FOR UPDATE TO planned_app
+USING (
+  id = public.app_user_id()
+  OR (
+    public.app_member_role() = 'parent'
+    AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+    AND public.app_user_in_family(id, public.app_family_id())
+  )
+)
+WITH CHECK (
+  id = public.app_user_id()
+  OR (
+    public.app_member_role() = 'parent'
+    AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+    AND public.app_user_in_family(id, public.app_family_id())
+  )
+);
+
+CREATE POLICY users_delete_policy ON public.users
+FOR DELETE TO planned_app
+USING (
+  id = public.app_user_id()
+  OR (
+    public.app_member_role() = 'parent'
+    AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+    AND public.app_user_in_family(id, public.app_family_id())
+  )
+);
+
+DROP POLICY IF EXISTS families_tenant_policy ON public.families;
+DROP POLICY IF EXISTS families_select_policy ON public.families;
+DROP POLICY IF EXISTS families_insert_policy ON public.families;
+DROP POLICY IF EXISTS families_update_policy ON public.families;
+DROP POLICY IF EXISTS families_delete_policy ON public.families;
+
+CREATE POLICY families_select_policy ON public.families
+FOR SELECT TO planned_app
+USING (id = public.app_family_id());
+
+CREATE POLICY families_insert_policy ON public.families
+FOR INSERT TO planned_app
+WITH CHECK (
+  public.app_auth_flow() = 'signup'
+  AND id = public.app_signup_family_id()
+);
+
+CREATE POLICY families_update_policy ON public.families
+FOR UPDATE TO planned_app
+USING (
+  id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+)
+WITH CHECK (
+  id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
+
+CREATE POLICY families_delete_policy ON public.families
+FOR DELETE TO planned_app
+USING (
+  id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
+
+DROP POLICY IF EXISTS family_members_tenant_policy ON public.family_members;
+DROP POLICY IF EXISTS family_members_select_policy ON public.family_members;
+DROP POLICY IF EXISTS family_members_insert_policy ON public.family_members;
+DROP POLICY IF EXISTS family_members_update_policy ON public.family_members;
+DROP POLICY IF EXISTS family_members_delete_policy ON public.family_members;
+
+CREATE POLICY family_members_select_policy ON public.family_members
+FOR SELECT TO planned_app
+USING (
+  family_id = public.app_family_id()
+  OR (public.app_auth_flow() = 'login' AND user_id = public.app_user_id())
+);
+
+CREATE POLICY family_members_insert_policy ON public.family_members
+FOR INSERT TO planned_app
+WITH CHECK (
+  (family_id = public.app_family_id()
+    AND public.app_member_role() = 'parent'
+    AND public.app_parent_in_family(public.app_user_id(), family_id))
+  OR (public.app_auth_flow() = 'signup' AND family_id = public.app_signup_family_id())
+);
+
+CREATE POLICY family_members_update_policy ON public.family_members
+FOR UPDATE TO planned_app
+USING (
+  family_id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+)
+WITH CHECK (
+  family_id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
+
+CREATE POLICY family_members_delete_policy ON public.family_members
+FOR DELETE TO planned_app
+USING (
+  family_id = public.app_family_id()
+  AND public.app_member_role() = 'parent'
+  AND public.app_parent_in_family(public.app_user_id(), public.app_family_id())
+);
