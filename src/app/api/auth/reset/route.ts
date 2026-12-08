@@ -8,7 +8,7 @@ import { revokeAllSessions } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 export const POST = handler(async (req) => {
-  rateLimit(`reset:${clientIp(req)}`, 10, 15 * 60 * 1000);
+  await rateLimit(`reset:ip:${clientIp(req)}`, 10, 15 * 60 * 1000);
   const { token, password } = await parseBody(req, z.object({ token: z.string().min(10), password: z.string().min(10, "Use at least 10 characters.").max(200) }));
   const [row] = await db.select().from(passwordResetTokens).where(and(eq(passwordResetTokens.tokenHash, sha256(token)), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, new Date()))).limit(1);
   if (!row) throw errors.badRequest("That reset link is invalid or has expired. Request a new one.");
