@@ -384,35 +384,6 @@ export function SessionsPanel() {
   );
 }
 
-export function AiSettingsForm({ initial }: { initial: { enabled: boolean; baseUrl: string; model: string; keyMasked: string | null; source: string } }) {
-  const a = useAction();
-  const [test, setTest] = React.useState<string | null>(null);
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const key = String(fd.get("apiKey") ?? "");
-    await a.run(() => api("/api/settings/ai", { method: "PATCH", body: { enabled: fd.get("enabled") === "on", baseUrl: fd.get("baseUrl") || null, model: fd.get("model") || null, ...(key ? { apiKey: key } : {}) } }), () => a.setMsg("Saved."));
-  }
-  return (
-    <form onSubmit={submit} className="space-y-4 max-w-lg" noValidate>
-      <p className="text-[14.5px] text-ink-2">Planned can write short, plain explanations of your family&rsquo;s numbers using a language model you connect. It only ever sees aggregate figures and first names, and it cannot move money or change anything.</p>
-      {a.err && <Notice tone="spend">{a.err.message}</Notice>}{a.msg && <Notice tone="save">{a.msg}</Notice>}
-      <label className="flex items-center gap-3 text-[14.5px]"><input type="checkbox" name="enabled" defaultChecked={initial.enabled} className="accent-[#1f5eff]" />Enable written explanations</label>
-      <Field label="Provider endpoint" htmlFor="ai-u" hint="Any OpenAI-compatible chat completions API."><Input id="ai-u" name="baseUrl" defaultValue={initial.baseUrl} placeholder="https://api.openai.com/v1" /></Field>
-      <Field label="Model" htmlFor="ai-m"><Input id="ai-m" name="model" defaultValue={initial.model} placeholder="gpt-4o-mini" /></Field>
-      <Field label="API key" htmlFor="ai-k" hint={initial.keyMasked ? `A key is saved (${initial.keyMasked}, from ${initial.source === "family" ? "your settings" : "the server"}). Enter a new one to replace it.` : "No key yet. Explanations will use fixed rules until you add one."}>
-        <PasswordInput id="ai-k" name="apiKey" autoComplete="off" placeholder="Paste a key" />
-      </Field>
-      <div className="flex flex-wrap gap-2 items-center">
-        <Button type="submit" loading={a.busy}>Save</Button>
-        <Button type="button" variant="secondary" onClick={async () => { setTest("Testing…"); const r = await api<{ text: string; source: string }>("/api/settings/ai/test"); setTest(r.ok ? `${r.data.source === "model" ? "Connected" : "Using fallback rules"}: ${r.data.text}` : r.error.message); }}>Test connection</Button>
-        {initial.keyMasked && initial.source === "family" && <Button type="button" variant="ghost" onClick={() => a.run(() => api("/api/settings/ai", { method: "PATCH", body: { apiKey: null } }), () => a.setMsg("Key removed."))}>Remove key</Button>}
-      </div>
-      {test && <Notice>{test}</Notice>}
-    </form>
-  );
-}
-
 export function DataSection({ familyName }: { familyName: string }) {
   const a = useAction();
   const router = useRouter();
@@ -448,7 +419,7 @@ export function ExplainBox({ topic, question, prompt = "Why?" }: { topic: "pulse
       {!state.text && !state.busy && <button className="text-[14px] font-medium text-brand hover:underline" onClick={async () => { setState({ busy: true }); const r = await api<{ text: string; source: string }>("/api/insights/explain", { body: { topic, question } }); setState(r.ok ? { text: r.data.text, source: r.data.source } : { err: r.error.message }); }}>{prompt}</button>}
       {state.busy && <div className="space-y-1.5"><div className="skeleton h-4 w-5/6" /><div className="skeleton h-4 w-3/6" /></div>}
       {state.err && <p className="text-[13.5px] text-spend">{state.err}</p>}
-      {state.text && <div className="rise border-l-2 border-line-strong pl-3 text-[14.5px] text-ink-2 leading-relaxed"><p>{state.text}</p>{state.source === "fallback" && <p className="text-[12.5px] text-ink-4 mt-1 inline-flex items-center gap-1"><ShieldCheck className="h-3 w-3" />Generated from fixed rules. Connect a provider in Settings for richer explanations.</p>}</div>}
+      {state.text && <div className="rise border-l-2 border-line-strong pl-3 text-[14.5px] text-ink-2 leading-relaxed"><p>{state.text}</p>{state.source === "fallback" && <p className="text-[12.5px] text-ink-4 mt-1 inline-flex items-center gap-1"><ShieldCheck className="h-3 w-3" />Generated using fixed fallback rules.</p>}</div>}
     </div>
   );
 }
