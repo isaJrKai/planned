@@ -5,11 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { LayoutGrid, Users, ListChecks, Wallet, Target, ArrowLeftRight, BarChart3, Settings, LogOut, Menu, X, BookOpen, Award, PenLine, type LucideIcon } from "lucide-react";
 import { Wordmark } from "@/components/marketing/Shell";
 import { cx } from "@/components/ui";
+import { PhotoAvatar } from "@/components/app/FamilyPhotos";
 
 export type NavItem = { href: string; label: string; icon: string; badge?: number };
 const ICONS: Record<string, LucideIcon> = { LayoutGrid, Users, ListChecks, Wallet, Target, ArrowLeftRight, BarChart3, Settings, BookOpen, Award, PenLine };
 
-export function AppShell({ nav, children, user, family, roleLabel }: { nav: NavItem[]; children: React.ReactNode; user: string; family: string; roleLabel: string }) {
+export function AppShell({ nav, children, user, family, roleLabel, userPhotoUrl, familyPhotoUrl }: { nav: NavItem[]; children: React.ReactNode; user: string; family: string; roleLabel: string; userPhotoUrl?: string | null; familyPhotoUrl?: string | null }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -36,9 +37,12 @@ export function AppShell({ nav, children, user, family, roleLabel }: { nav: NavI
         <div className="h-16 px-5 flex items-center"><Wordmark /></div>
         <div className="px-3 flex-1">{NavList}</div>
         <div className="p-3 border-t border-line">
-          <div className="px-3 py-2">
-            <p className="text-[14px] font-medium truncate">{user}</p>
-            <p className="text-[12.5px] text-ink-3 truncate">{roleLabel} · {family}</p>
+          <div className="px-3 py-2 flex items-center gap-2.5">
+            <PhotoAvatar src={userPhotoUrl ?? null} alt={`${user} profile`} initials={user.slice(0, 2).toUpperCase()} className="h-9 w-9 text-[13px] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[14px] font-medium truncate">{user}</p>
+              <p className="text-[12.5px] text-ink-3 truncate flex items-center gap-1.5"><PhotoAvatar src={familyPhotoUrl ?? null} alt={`${family} family`} initials={family.slice(0, 1).toUpperCase()} className="h-5 w-5 text-[9px] shrink-0" />{roleLabel} · {family}</p>
+            </div>
           </div>
           <button onClick={signOut} className="w-full flex items-center gap-2.5 px-3 h-9 rounded-md text-[14px] text-ink-2 hover:bg-warm hover:text-ink"><LogOut className="h-4 w-4" />Sign out</button>
         </div>
@@ -52,8 +56,10 @@ export function AppShell({ nav, children, user, family, roleLabel }: { nav: NavI
           <div className="lg:hidden fixed inset-x-0 top-14 bottom-0 z-20 bg-paper p-3 overflow-y-auto">
             {NavList}
             <div className="mt-4 border-t border-line pt-3">
-              <p className="px-3 text-[14px] font-medium">{user}</p>
-              <p className="px-3 text-[12.5px] text-ink-3">{roleLabel} · {family}</p>
+              <div className="px-3 flex items-center gap-2.5">
+                <PhotoAvatar src={userPhotoUrl ?? null} alt={`${user} profile`} initials={user.slice(0, 2).toUpperCase()} className="h-9 w-9 text-[13px] shrink-0" />
+                <div className="min-w-0"><p className="text-[14px] font-medium truncate">{user}</p><p className="text-[12.5px] text-ink-3 truncate flex items-center gap-1.5"><PhotoAvatar src={familyPhotoUrl ?? null} alt={`${family} family`} initials={family.slice(0, 1).toUpperCase()} className="h-5 w-5 text-[9px] shrink-0" />{roleLabel} · {family}</p></div>
+              </div>
               <button onClick={signOut} className="mt-2 w-full flex items-center gap-2.5 px-3 h-9 rounded-md text-[14px] text-ink-2 hover:bg-warm"><LogOut className="h-4 w-4" />Sign out</button>
             </div>
           </div>
