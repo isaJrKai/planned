@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { ArrowLeftRight } from "lucide-react";
 import { requireParent } from "@/lib/auth";
@@ -9,7 +10,7 @@ import { EmptyState, Money } from "@/components/ui";
 
 export const metadata = { title: "Transactions" };
 
-export default async function Transactions({ searchParams }: { searchParams: Promise<{ memberId?: string; action?: string }> }) {
+async function Transactions({ searchParams }: { searchParams: Promise<{ memberId?: string; action?: string }> }) {
   const v = await requireParent();
   const sp = await searchParams;
   const [rows, names, members, pool] = await Promise.all([listTransactions(v.family.id, { memberId: sp.memberId, limit: 100 }), accountNameMap(v.family.id), listMembers(v.family.id), familyPool(v.family.id)]);
@@ -33,3 +34,5 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
     </div>
   );
 }
+
+export default withPageDbContext(Transactions);
