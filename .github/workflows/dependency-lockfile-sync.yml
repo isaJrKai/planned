@@ -1,0 +1,48 @@
+name: Dependency Lockfile Sync
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: dependency-lockfile-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Resolve manifest and update lockfile without lifecycle scripts
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || npm audit --audit-level=high
+      - name: Push lockfile changes to the same repository PR branch
+        env:
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "package-lock.json already matches the manifest."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore: sync npm dependency lockfile"
+          git push origin "HEAD:${PR_HEAD_REF}"
