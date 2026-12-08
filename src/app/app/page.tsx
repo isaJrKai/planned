@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { and, eq, gte } from "drizzle-orm";
 import { ArrowRight, Sparkles, Activity as ActivityIcon, Wallet } from "lucide-react";
@@ -20,7 +21,7 @@ import { pct } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
-export default async function Overview() {
+async function Overview() {
   const v = await requireParent();
   const fid = v.family.id;
   const c = v.family.currency;
@@ -423,3 +424,5 @@ export default async function Overview() {
     </div>
   );
 }
+
+export default withPageDbContext(Overview);
