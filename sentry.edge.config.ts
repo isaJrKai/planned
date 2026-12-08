@@ -1,3 +1,4 @@
+import { scrubSentryEvent } from "@/lib/sentry-scrub";
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
@@ -7,6 +8,6 @@ Sentry.init({
   enabled: !!process.env.SENTRY_DSN,
   beforeSend(event) {
     if (process.env.NODE_ENV === "development") return null;
-    return event;
+    return scrubSentryEvent(event);
   },
 });

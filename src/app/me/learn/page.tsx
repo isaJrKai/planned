@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { Check, Lock } from "lucide-react";
 import { eq } from "drizzle-orm";
@@ -8,7 +9,7 @@ import { LESSONS, LEVELS, levelUnlocked } from "@/lib/lessons";
 import { PageHeader } from "@/components/app/Shell";
 
 export const metadata = { title: "Learn" };
-export default async function Learn() {
+async function Learn() {
   const v = await requireViewer();
   const done = new Set((await db.select().from(lessonCompletions).where(eq(lessonCompletions.memberId, v.member.id))).map((d) => d.lessonSlug));
   return (
@@ -43,3 +44,5 @@ export default async function Learn() {
     </div>
   );
 }
+
+export default withPageDbContext(Learn);

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { and, eq, isNull, or } from "drizzle-orm";
-import { db } from "@/db";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { db, updateDbClaims } from "@/db";
 import { users, familyMembers } from "@/db/schema";
-import { handler, ok, parseBody, errors, clientIp, rateLimit } from "@/lib/api";
+import { handler, ok, parseBody, errors, clientIp, rateLimit, fail } from "@/lib/api";
 import { verifyPassword } from "@/lib/crypto";
 import { createSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -14,8 +14,16 @@ export const POST = handler(async (req) => {
   await rateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
   const { identifier, password } = await parseBody(req, schema);
   const ident = identifier.toLowerCase();
-  const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
-  if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
+  const loginResult = await db.execute(sql`SELECT * FROM public.resolve_planned_login_user(${ident})`);
+  const loginRow = (loginResult as any).rows?.[0];
+  if (!loginRow) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
+  const user = {
+    id: loginRow.user_id as string,
+    passwordHash: loginRow.password_hash as string,
+    failedLoginCount: loginRow.failed_login_count as number,
+    displayName: loginRow.display_name as string,
+  };
+  await updateDbClaims({ userId: user.id });
   if (!verifyPassword(password, user.passwordHash)) {
     const count = user.failedLoginCount + 1;
     // Record failures for security monitoring without locking the account itself.
@@ -25,16 +33,17 @@ export const POST = handler(async (req) => {
     await audit({ actorUserId: user.id, action: "auth.login_failed", details: { count } }, req);
     return failLogin();
   }
-  const [member] = await db.select().from(familyMembers).where(and(eq(familyMembers.userId, user.id), isNull(familyMembers.deletedAt))).limit(1);
+  const [member] = await db.select().from(familyMembers).where(and(eq(familyMembers.userId, user.id), isNull(familyMembers.deletedAt))).orderBy(asc(familyMembers.createdAt)).limit(1);
   if (!member) return failLogin();
+  await updateDbClaims({ familyId: member.familyId, memberId: member.id, memberRole: member.role });
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await createSession(user.id, { ip, userAgent: req.headers.get("user-agent") });
   await audit({ familyId: member.familyId, actorUserId: user.id, action: "auth.login", targetType: "user", targetId: user.id }, req);
   return ok({ redirect: member.role === "parent" ? "/app" : "/me", name: user.displayName });
 });
 
-function failLogin(): never {
+function failLogin(): Response {
   const e = errors.unauthorized();
   e.message = "We couldn't sign you in with those details.";
-  throw e;
+  return fail(e);
 }

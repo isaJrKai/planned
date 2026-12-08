@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { Wordmark } from "@/components/marketing/Shell";
 import { getViewer } from "@/lib/auth";
+import { withPageDbContext } from "@/lib/request-context";
 
-export default async function AuthLayout({ children }: { children: ReactNode }) {
+async function AuthLayout({ children }: { children: ReactNode }) {
   const v = await getViewer();
   if (v) redirect(v.member.role === "parent" ? "/app" : "/me");
   return (
@@ -19,3 +20,5 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
     </div>
   );
 }
+
+export default withPageDbContext(AuthLayout);

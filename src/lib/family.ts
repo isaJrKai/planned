@@ -1,5 +1,6 @@
-import { and, eq, isNull, desc, inArray } from "drizzle-orm";
-import { db } from "@/db";
+import { and, eq, isNull, desc, inArray, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { db, updateDbClaims } from "@/db";
 import { users, families, familyMembers, accounts, familyRules, familySettings, goals, transactions, allowanceRules, approvalRequests } from "@/db/schema";
 import { hashPassword } from "./crypto";
 import { errors } from "./api";
@@ -8,11 +9,25 @@ import { audit } from "./audit";
 export async function createFamilyWithParent(input: { familyName: string; currency: string; parentName: string; email: string; password: string }) {
   return db.transaction(async (tx) => {
     const email = input.email.toLowerCase().trim();
-    const dupe = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-    if (dupe[0]) throw errors.conflict("An account with that email already exists.");
-    const [user] = await tx.insert(users).values({ email, passwordHash: hashPassword(input.password), displayName: input.parentName.trim() }).returning();
-    const [family] = await tx.insert(families).values({ name: input.familyName.trim(), currency: input.currency }).returning();
+    const emailLookup = await tx.execute(sql`SELECT public.planned_email_exists(${email}) AS exists`);
+    if ((emailLookup as any).rows?.[0]?.exists) throw errors.conflict("An account with that email already exists.");
+    // Pre-assign IDs so the matching FORCE RLS SELECT policies allow INSERT ... RETURNING.
+    const userId = randomUUID();
+    const familyId = randomUUID();
+    await updateDbClaims({ userId, familyId, signupFamilyId: familyId }, tx);
+    const [user] = await tx.insert(users).values({
+      id: userId,
+      email,
+      passwordHash: hashPassword(input.password),
+      displayName: input.parentName.trim(),
+    }).returning();
+    const [family] = await tx.insert(families).values({
+      id: familyId,
+      name: input.familyName.trim(),
+      currency: input.currency,
+    }).returning();
     const [member] = await tx.insert(familyMembers).values({ familyId: family.id, userId: user.id, role: "parent" }).returning();
+    await updateDbClaims({ memberId: member.id, memberRole: "parent" }, tx);
     await tx.insert(accounts).values({ familyId: family.id, memberId: null, kind: "family_pool", name: "Family pool", currency: family.currency });
     await tx.insert(familyRules).values({ familyId: family.id, minSavePercent: 20, approvalThreshold: 0, dailySpendLimit: 0 });
     await tx.insert(familySettings).values({ familyId: family.id });
@@ -24,12 +39,32 @@ export async function createFamilyWithParent(input: { familyName: string; curren
 export async function addChild(familyId: string, actorUserId: string, input: { name: string; username: string; password: string; birthYear?: number }) {
   return db.transaction(async (tx) => {
     const username = input.username.toLowerCase().trim();
-    const dupe = await tx.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
-    if (dupe[0]) throw errors.conflict("That username is taken. Try another.");
+    const duplicate = await tx.execute(sql`SELECT public.planned_username_exists(${username}) AS exists`);
+    if ((duplicate as any).rows?.[0]?.exists) throw errors.conflict("That username is taken. Try another.");
     const [fam] = await tx.select().from(families).where(eq(families.id, familyId)).limit(1);
     if (!fam) throw errors.notFound("Family");
-    const [user] = await tx.insert(users).values({ username, passwordHash: hashPassword(input.password), displayName: input.name.trim() }).returning();
-    const [member] = await tx.insert(familyMembers).values({ familyId, userId: user.id, role: "child", birthYear: input.birthYear ?? null }).returning();
+
+    // Insert without RETURNING: family SELECT visibility starts once membership exists.
+    const userId = randomUUID();
+    const displayName = input.name.trim();
+    // Bind the row's INSERT/RETURNING identity to this new server-generated user ID.
+    await updateDbClaims({ userId }, tx);
+    await tx.insert(users).values({
+      id: userId,
+      username,
+      passwordHash: hashPassword(input.password),
+      displayName,
+    });
+    // Restore the authenticated parent before creating household membership.
+    await updateDbClaims({ userId: actorUserId }, tx);
+    const [member] = await tx.insert(familyMembers).values({
+      familyId,
+      userId,
+      role: "child",
+      birthYear: input.birthYear ?? null,
+    }).returning();
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) throw errors.notFound("New child account");
     await tx.insert(accounts).values([
       { familyId, memberId: member.id, kind: "spending", name: `${user.displayName}'s spending`, currency: fam.currency },
       { familyId, memberId: member.id, kind: "savings", name: `${user.displayName}'s savings`, currency: fam.currency },

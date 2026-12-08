@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { eq, and } from "drizzle-orm";
@@ -13,7 +14,7 @@ import { SpendButton, RequestMoneyButton } from "@/components/me/Actions";
 import { pct, formatMoney } from "@/lib/money";
 import { timeOfDay, firstName, relDate, longDate } from "@/lib/format";
 
-export default async function ChildHome() {
+async function ChildHome() {
   const v = await requireViewer();
   const c = v.family.currency; const me = v.member.id;
   const [accts, goals, rules, famRules, done, saves, pending] = await Promise.all([
@@ -102,3 +103,5 @@ export default async function ChildHome() {
     </div>
   );
 }
+
+export default withPageDbContext(ChildHome);

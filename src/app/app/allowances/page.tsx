@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { Wallet } from "lucide-react";
 import { requireParent } from "@/lib/auth";
 import { listAllowanceRules, listMembers, listGoals, familyPool } from "@/lib/family";
@@ -8,7 +9,7 @@ import { relDate, WEEKDAYS } from "@/lib/format";
 
 export const metadata = { title: "Allowances" };
 
-export default async function Allowances() {
+async function Allowances() {
   const v = await requireParent();
   const [rules, members, goals, pool] = await Promise.all([listAllowanceRules(v.family.id), listMembers(v.family.id), listGoals(v.family.id), familyPool(v.family.id)]);
   const c = v.family.currency;
@@ -42,3 +43,5 @@ export default async function Allowances() {
     </div>
   );
 }
+
+export default withPageDbContext(Allowances);

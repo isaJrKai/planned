@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { and, eq, desc } from "drizzle-orm";
 import { db } from "@/db";
 import { approvalRequests } from "@/db/schema";
@@ -11,7 +12,7 @@ import { formatMoney } from "@/lib/money";
 import { relDate } from "@/lib/format";
 
 export const metadata = { title: "My money" };
-export default async function MyMoney() {
+async function MyMoney() {
   const v = await requireViewer();
   const c = v.family.currency; const me = v.member.id;
   const [accts, txns, names, rules, allowance, requests] = await Promise.all([memberAccounts(v.family.id, me), listTransactions(v.family.id, { memberId: me, limit: 60 }), accountNameMap(v.family.id), getRules(v.family.id), listAllowanceRules(v.family.id, me), db.select().from(approvalRequests).where(and(eq(approvalRequests.memberId, me))).orderBy(desc(approvalRequests.createdAt)).limit(5)]);
@@ -41,3 +42,5 @@ export default async function MyMoney() {
     </div>
   );
 }
+
+export default withPageDbContext(MyMoney);

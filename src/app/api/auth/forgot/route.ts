@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { users, passwordResetTokens } from "@/db/schema";
+import { sql } from "drizzle-orm";
+import { db, updateDbClaims } from "@/db";
+import { passwordResetTokens } from "@/db/schema";
 import { handler, ok, parseBody, rateLimit, clientIp } from "@/lib/api";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
@@ -10,9 +10,12 @@ import { sendEmail } from "@/lib/email";
 export const POST = handler(async (req) => {
   await rateLimit(`forgot:ip:${clientIp(req)}`, 5, 15 * 60 * 1000);
   const { email } = await parseBody(req, z.object({ email: z.string().trim().email() }));
-  const [user] = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
+  const lookup = await db.execute(sql`SELECT * FROM public.resolve_planned_forgot_user(${email.toLowerCase()})`);
+  const found = (lookup as any).rows?.[0];
+  const user = found ? { id: found.user_id as string, email: found.email as string, displayName: found.display_name as string } : null;
   let devLink: string | undefined;
   if (user) {
+    await updateDbClaims({ userId: user.id });
     const token = randomToken(32);
     await db.insert(passwordResetTokens).values({ userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 30 * 60 * 1000) });
     await audit({ actorUserId: user.id, action: "auth.reset_requested" }, req);

@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
@@ -14,7 +15,7 @@ import { TxnList } from "@/components/app/Shared";
 import { pct } from "@/lib/money";
 import { longDate } from "@/lib/format";
 
-export default async function MyGoal({ params }: { params: Promise<{ id: string }> }) {
+async function MyGoal({ params }: { params: Promise<{ id: string }> }) {
   const v = await requireViewer();
   const { id } = await params;
   const [row] = await db.select({ goal: goals, account: accounts }).from(goals).innerJoin(accounts, eq(accounts.id, goals.accountId)).where(and(eq(goals.id, id), eq(goals.familyId, v.family.id), eq(goals.memberId, v.member.id))).limit(1);
@@ -42,3 +43,5 @@ export default async function MyGoal({ params }: { params: Promise<{ id: string 
     </div>
   );
 }
+
+export default withPageDbContext(MyGoal);

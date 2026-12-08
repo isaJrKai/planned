@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { isIP } from "node:net";
 import { sql, lt } from "drizzle-orm";
-import { db } from "@/db";
+import { db, systemDb } from "@/db";
+import { withRequestDbContext } from "@/lib/request-context";
 import { apiRateLimits } from "@/db/schema";
 import { hmacSha256 } from "@/lib/crypto";
 
@@ -62,11 +63,10 @@ export function handler<Ctx = unknown>(
 ) {
   return async (req: NextRequest, ctx: Ctx) => {
     try {
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        assertSameOrigin(req);
-      }
+      if (req.method !== "GET" && req.method !== "HEAD") assertSameOrigin(req);
+      // This counter commits independently and runs before session resolution or route work.
       await rateLimit(`http:${clientIp(req)}`, 1200, 5 * 60 * 1000);
-      return await fn(req, ctx);
+      return await withRequestDbContext(new URL(req.url).pathname, () => fn(req, ctx));
     } catch (e) {
       return fail(e);
     }
@@ -138,7 +138,7 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
   }
 
   const keyHash = hmacSha256(key);
-  const [row] = await db
+  const [row] = await systemDb
     .insert(apiRateLimits)
     .values({
       keyHash,
@@ -164,7 +164,7 @@ export async function rateLimit(key: string, limit: number, windowMs: number) {
 
   // Opportunistic cleanup keeps the table bounded without scheduling a separate job.
   if (Math.random() < 0.002) {
-    await db.delete(apiRateLimits).where(lt(apiRateLimits.expiresAt, new Date())).catch(() => undefined);
+    await systemDb.delete(apiRateLimits).where(lt(apiRateLimits.expiresAt, new Date())).catch(() => undefined);
   }
 }
 

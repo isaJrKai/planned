@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq, desc } from "drizzle-orm";
@@ -15,7 +16,7 @@ import { relDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { PhotoEditor } from "@/components/app/FamilyPhotos";
 
-export default async function ChildPage({ params }: { params: Promise<{ id: string }> }) {
+async function ChildPage({ params }: { params: Promise<{ id: string }> }) {
   const v = await requireParent();
   const { id } = await params;
   let m; try { m = await requireFamilyMember(v, id); } catch { notFound(); }
@@ -86,3 +87,5 @@ export default async function ChildPage({ params }: { params: Promise<{ id: stri
     </div>
   );
 }
+
+export default withPageDbContext(ChildPage);
