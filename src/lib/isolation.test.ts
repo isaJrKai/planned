@@ -2,7 +2,8 @@
  * Integration tests — multi-tenant isolation + auth flow
  * Uses Neon HTTP driver (same as production).
  *
- * Run: DATABASE_URL="postgresql://..." npx vitest run src/lib/isolation.test.ts
+ * Run only with TEST_DATABASE_URL pointing at a dedicated disposable database,
+ * and TEST_DATABASE_ALLOW_DESTRUCTIVE=yes. Never point it at production.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -69,7 +70,7 @@ async function createTestFamily(name: string, email: string, password: string, c
     created.families.push(family.id);
     const [member] = await tx.insert(familyMembers).values({ familyId: family.id, userId: user.id, role: "parent" }).returning();
     created.members.push(member.id);
-    const [account] = await tx.insert(accounts).values({ familyId: family.id, memberId: null, kind: "family_pool", name: "Family pool", currency }).returning();
+    const [account] = await tx.insert(accountsTable).values({ familyId: family.id, memberId: null, kind: "family_pool", name: "Family pool", currency }).returning();
     created.accounts.push(account.id);
     return { user, family, member };
   });
@@ -89,7 +90,7 @@ async function createTestChild(familyId: string, name: string, username: string,
 }
 
 async function createTestGoal(familyId: string, memberId: string, name: string, target: number) {
-  const [acct] = await db.insert(accounts).values({ familyId, memberId, kind: "goal", name: `Goal: ${name}`, currency: "UGX" }).returning();
+  const [acct] = await db.insert(accountsTable).values({ familyId, memberId, kind: "goal", name: `Goal: ${name}`, currency: "UGX" }).returning();
   created.accounts.push(acct.id);
   const [goal] = await db.insert(goals).values({ familyId, memberId, accountId: acct.id, name, targetAmount: target, isShared: false }).returning();
   created.goals.push(goal.id);
@@ -113,7 +114,7 @@ async function getMembersForFamily(familyId: string) {
 }
 
 async function getAccountsForFamily(familyId: string) {
-  return db.select().from(accounts).where(eq(accounts.familyId, familyId));
+  return db.select().from(accountsTable).where(eq(accounts.familyId, familyId));
 }
 
 async function cleanupTestData() {
@@ -145,7 +146,11 @@ describe("Multi-tenant Isolation", () => {
   });
 
   afterAll(async () => {
-    await cleanupTestData();
+    try {
+      await cleanupTestData();
+    } finally {
+      await pool.end();
+    }
   });
 
   it("Family A and Family B have different family IDs", () => {
@@ -209,7 +214,7 @@ describe("Auth Flow", () => {
   });
 
   it("creates a session with token hash", async () => {
-    const suffix = String(Date.now()).slice(-6);
+    const suffix = randomToken(6).replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
     const f = await createTestFamily(`AuthSession TestIsolation`, `authsession-${suffix}@test.isolation`, "SessionPassword123!");
     const { token, session } = await createTestSession(f.user.id);
     expect(session.tokenHash).not.toBe(token);
@@ -218,7 +223,7 @@ describe("Auth Flow", () => {
   });
 
   it("session token can be looked up by hash", async () => {
-    const suffix = String(Date.now()).slice(-6);
+    const suffix = randomToken(6).replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
     const f = await createTestFamily(`AuthLookup TestIsolation`, `authlookup-${suffix}@test.isolation`, "LookupPassword123!");
     const { token, session } = await createTestSession(f.user.id);
     const [found] = await db.select().from(sessions).where(eq(sessions.tokenHash, sha256(token))).limit(1);
@@ -227,7 +232,7 @@ describe("Auth Flow", () => {
   });
 
   it("revoked session cannot be used", async () => {
-    const suffix = String(Date.now()).slice(-6);
+    const suffix = randomToken(6).replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
     const f = await createTestFamily(`AuthRevoke TestIsolation`, `authrevoke-${suffix}@test.isolation`, "RevokePassword123!");
     const { token, session } = await createTestSession(f.user.id);
     await db.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, session.id));
@@ -236,7 +241,7 @@ describe("Auth Flow", () => {
   });
 
   it("expired session cannot be used", async () => {
-    const suffix = String(Date.now()).slice(-6);
+    const suffix = randomToken(6).replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
     const f = await createTestFamily(`AuthExpiry TestIsolation`, `authexpiry-${suffix}@test.isolation`, "ExpiryPassword123!");
     const expiredToken = randomToken(32);
     const [session] = await db.insert(sessions).values({ userId: f.user.id, tokenHash: sha256(expiredToken), expiresAt: new Date(Date.now() - 1000) }).returning();
