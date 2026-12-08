@@ -47,12 +47,16 @@ export async function addChild(familyId: string, actorUserId: string, input: { n
     // Insert without RETURNING: family SELECT visibility starts once membership exists.
     const userId = randomUUID();
     const displayName = input.name.trim();
+    // Bind the row's INSERT/RETURNING identity to this new server-generated user ID.
+    await updateDbClaims({ userId }, tx);
     await tx.insert(users).values({
       id: userId,
       username,
       passwordHash: hashPassword(input.password),
       displayName,
     });
+    // Restore the authenticated parent before creating household membership.
+    await updateDbClaims({ userId: actorUserId }, tx);
     const [member] = await tx.insert(familyMembers).values({
       familyId,
       userId,
