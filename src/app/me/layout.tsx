@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth";
+import { withPageDbContext } from "@/lib/request-context";
 import { AppShell } from "@/components/app/Shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function ChildLayout({ children }: { children: ReactNode }) {
+async function ChildLayout({ children }: { children: ReactNode }) {
   const v = await getViewer();
   if (!v) redirect("/login");
   if (v.member.role !== "child") redirect("/app");
@@ -19,3 +20,5 @@ export default async function ChildLayout({ children }: { children: ReactNode })
   ];
   return <AppShell nav={nav} user={v.user.displayName} family={v.family.name} roleLabel="Member" userPhotoUrl={v.user.photoPath ? `/api/photos/member/${v.member.id}` : null} familyPhotoUrl={v.family.photoPath ? `/api/photos/family/${v.family.id}` : null}>{children}</AppShell>;
 }
+
+export default withPageDbContext(ChildLayout);
