@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { and, eq, isNull, or } from "drizzle-orm";
-import { db } from "@/db";
+import { db, updateDbClaims } from "@/db";
 import { users, familyMembers } from "@/db/schema";
 import { handler, ok, parseBody, errors, clientIp, rateLimit } from "@/lib/api";
 import { verifyPassword } from "@/lib/crypto";
@@ -16,6 +16,7 @@ export const POST = handler(async (req) => {
   const ident = identifier.toLowerCase();
   const [user] = await db.select().from(users).where(and(or(eq(users.email, ident), eq(users.username, ident)), isNull(users.deletedAt))).limit(1);
   if (!user) { await audit({ action: "auth.login_failed", details: { reason: "unmatched_identifier" } }, req); return failLogin(); }
+  await updateDbClaims({ userId: user.id });
   if (!verifyPassword(password, user.passwordHash)) {
     const count = user.failedLoginCount + 1;
     // Record failures for security monitoring without locking the account itself.
@@ -27,6 +28,7 @@ export const POST = handler(async (req) => {
   }
   const [member] = await db.select().from(familyMembers).where(and(eq(familyMembers.userId, user.id), isNull(familyMembers.deletedAt))).limit(1);
   if (!member) return failLogin();
+  await updateDbClaims({ familyId: member.familyId, memberId: member.id, memberRole: member.role });
   await db.update(users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await createSession(user.id, { ip, userAgent: req.headers.get("user-agent") });
   await audit({ familyId: member.familyId, actorUserId: user.id, action: "auth.login", targetType: "user", targetId: user.id }, req);
