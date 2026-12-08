@@ -102,7 +102,7 @@ export const POST = handler<Context>(async (request, { params }) => {
   const form = await request.formData();
   const file = form.get("file");
   if (!file || typeof file === "string") throw errors.badRequest("Choose a photo to upload.");
-  if (file.size < 1 || file.size > 5 * 1024 * 1024) throw errors.badRequest("The photo must be between 1 byte and 5 MB.");
+  if (file.size < 1 || file.size > 4 * 1024 * 1024) throw errors.badRequest("The photo must be between 1 byte and 4 MB.");
 
   const extensions: Record<string, string> = {
     "image/jpeg": "jpg",
