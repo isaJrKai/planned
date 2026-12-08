@@ -5,16 +5,21 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+      time: "05:00"
+      timezone: "Africa/Kampala"
     open-pull-requests-limit: 10
     groups:
-      npm-minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
+      production-dependencies:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+      development-dependencies:
+        dependency-type: "development"
+        update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
+      time: "05:30"
+      timezone: "Africa/Kampala"
     open-pull-requests-limit: 5
