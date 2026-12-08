@@ -243,11 +243,11 @@ CREATE POLICY sessions_tenant_policy ON public.sessions
 FOR ALL TO planned_app
 USING (
   user_id = public.app_user_id()
-  OR public.app_user_in_family(user_id, public.app_family_id())
+  OR (public.app_member_role() = 'parent' AND public.app_user_in_family(user_id, public.app_family_id()))
 )
 WITH CHECK (
   user_id = public.app_user_id()
-  OR public.app_user_in_family(user_id, public.app_family_id())
+  OR (public.app_member_role() = 'parent' AND public.app_user_in_family(user_id, public.app_family_id()))
   OR public.app_auth_flow() IN ('login', 'signup')
 );
 
