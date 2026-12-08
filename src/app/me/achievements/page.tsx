@@ -1,3 +1,4 @@
+import { withPageDbContext } from "@/lib/request-context";
 import { Award } from "lucide-react";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -8,7 +9,7 @@ import { PageHeader } from "@/components/app/Shell";
 import { relDate } from "@/lib/format";
 
 export const metadata = { title: "Achievements" };
-export default async function Achievements() {
+async function Achievements() {
   const v = await requireViewer();
   await evaluateAchievements(v.member.id);
   const earned = await db.select().from(memberAchievements).where(eq(memberAchievements.memberId, v.member.id));
@@ -30,3 +31,5 @@ export default async function Achievements() {
     </div>
   );
 }
+
+export default withPageDbContext(Achievements);
